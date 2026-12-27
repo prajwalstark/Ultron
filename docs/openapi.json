@@ -2151,6 +2151,10 @@
      "size": {
       "title": "Size",
       "type": "integer"
+     },
+     "version": {
+      "title": "Version",
+      "type": "string"
      }
     },
     "required": [
@@ -2158,7 +2162,8 @@
      "owner_id",
      "owner_name",
      "content",
-     "size"
+     "size",
+     "version"
     ],
     "title": "MemoryFile",
     "type": "object"
@@ -2170,6 +2175,19 @@
       "maxLength": 64000,
       "title": "Content",
       "type": "string"
+     },
+     "version": {
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The version these changes are based on. Refused with 409 if it is outdated.",
+      "title": "Version"
      }
     },
     "required": [

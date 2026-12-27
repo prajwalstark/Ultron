@@ -45,6 +45,7 @@ const AFFECTS: Record<string, Reads[]> = {
   integration: ["GET /integrations", "GET /overview", "GET /tools", "GET /rest-tools"],
   notification: ["GET /notifications", "GET /counts"],
   notification_read: ["GET /notifications", "GET /counts"],
+  memory: ["GET /memory", "GET /memory/{file}/{owner_id}"],
   model_pull: ["GET /providers/{provider_id}/pulls"],
 };
 
@@ -54,7 +55,8 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 
 /** Bursts of events cause one refresh. */
 function refreshSoon(): void {
-  timer ??= setTimeout(() => {
+  if (timer) return;
+  timer = setTimeout(() => {
     timer = undefined;
     const reads = [...pending];
     const talks = [...conversations];
@@ -110,6 +112,8 @@ export function handleEvent(event: LiveEvent): void {
   for (const read of AFFECTS[event.type] ?? []) pending.add(read);
   if (typeof event["conversation_id"] === "string") conversations.add(event["conversation_id"]);
   if (event.type === "notification") void showNotification(event);
+  if (event.type === "model_pull" && event["done"])
+    pending.add("GET /providers/{provider_id}/models");
   refreshSoon();
 }
 

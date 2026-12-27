@@ -44,11 +44,11 @@
 }
 
 @custom-variant dark {
-  :root[data-theme="dark"] & {
+  &:where([data-theme="dark"], [data-theme="dark"] *) {
     @slot;
   }
   @media (prefers-color-scheme: dark) {
-    :root:not([data-theme]) & {
+    &:where(:root:not([data-theme]), :root:not([data-theme]) *) {
       @slot;
     }
   }
@@ -328,5 +328,12 @@
     hr {
       border-top: 1px solid var(--line);
     }
+  }
+}
+
+@layer components {
+  /* A single column may shrink below its content. Without this, one long word widens the page. */
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

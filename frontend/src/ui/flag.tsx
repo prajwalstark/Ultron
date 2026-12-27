@@ -27,7 +27,7 @@ const PATTERNS: Record<Pattern, ReactElement> = {
     <path d="M0 0h4.5L12 7.5 19.5 0H24v4.5L16.5 12l7.5 7.5V24h-4.5L12 16.5 4.5 24H0v-4.5L7.5 12 0 4.5z" />
   ),
   corner: <path d="M24 0v24H0z" />,
-  pennant: <path d="M0 0h24v24H0V0l18 12L0 24z" />,
+  pennant: <path d="M0 0h24v24H0l18-12z" />,
 };
 export const PATTERN_NAMES = Object.keys(PATTERNS) as Pattern[];
 

@@ -17,7 +17,7 @@ import {
 } from "@phosphor-icons/react";
 import { Popover } from "radix-ui";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { Link, NavLink, useLocation, useNavigate } from "react-router";
+import { Link, NavLink, useLocation, useMatch, useNavigate } from "react-router";
 import { useAct, useGet } from "./api/queries";
 import { cx } from "./lib/cx";
 import { useAgents, useMe } from "./lib/hooks";
@@ -56,6 +56,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const main = useRef<HTMLElement>(null);
   const first = useRef(true);
   const task = useNewTask();
+  // A conversation fills the whole screen of a phone.
+  const thread = useMatch("/chat/:id") !== null;
   const section = pathname.split("/").slice(0, 2).join("/");
 
   // A new page starts at the top, and screen readers continue there.
@@ -70,7 +72,9 @@ export function Shell({ children }: { children: ReactNode }) {
   }, [section]);
 
   return (
-    <div className="lg:grid lg:min-h-dvh lg:grid-cols-[16rem_minmax(0,1fr)]">
+    <div
+      className={cx("lg:grid lg:min-h-dvh lg:grid-cols-[16rem_minmax(0,1fr)]", thread && "thread")}
+    >
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-60 focus:rounded-control focus:bg-primary focus:px-4 focus:py-2 focus:text-on-primary"
@@ -83,7 +87,7 @@ export function Shell({ children }: { children: ReactNode }) {
         id="main"
         ref={main}
         tabIndex={-1}
-        className="min-w-0 bg-ground pb-16 outline-none lg:pb-0"
+        className="min-w-0 bg-ground pb-14 outline-none in-[.thread]:pb-0 lg:pb-0"
       >
         <Offline />
         {children}
@@ -159,8 +163,8 @@ function PlaceLink({ place, onNavigate }: { place: Place; onNavigate?: () => voi
 function Sidebar() {
   const { show } = useNewTask();
   return (
-    <div className="hidden border-r bg-ground lg:block">
-      <div className="sticky top-0 flex h-dvh flex-col gap-4 overflow-y-auto px-3 py-4">
+    <header className="hidden border-r bg-ground lg:block">
+      <div className="sticky top-0 flex h-dvh flex-col gap-4 overflow-y-auto px-3 pt-4 pb-2">
         <div className="flex items-center justify-between pl-2">
           <Link to="/" className="flex items-center gap-2.5 rounded-control text-lg font-bold">
             <Logo />
@@ -186,7 +190,7 @@ function Sidebar() {
         <Crew />
         <Account />
       </div>
-    </div>
+    </header>
   );
 }
 
@@ -194,7 +198,7 @@ function Crew({ onNavigate }: { onNavigate?: () => void }) {
   const { agents } = useAgents();
   if (agents.length === 0) return <div className="flex-1" />;
   return (
-    <nav aria-label="Your team" className="flex-1 border-t pt-3">
+    <nav aria-label="Your team" className="min-h-28 flex-1 overflow-y-auto border-t pt-3">
       <ul className="grid gap-0.5">
         {agents.map((agent) => (
           <li key={agent.id}>
@@ -239,7 +243,7 @@ function Account() {
 
 function TopBar() {
   return (
-    <header className="sticky top-0 z-30 flex items-center justify-between border-b bg-ground py-1 pr-2 pl-4 pt-[max(0.25rem,env(safe-area-inset-top))] lg:hidden">
+    <header className="sticky top-0 z-30 flex items-center justify-between border-b bg-ground py-1 pr-2 pl-4 pt-[max(0.25rem,env(safe-area-inset-top))] in-[.thread]:hidden lg:hidden">
       <Link to="/" className="flex min-h-11 items-center gap-2 font-bold">
         <Logo size={22} />
         OpenTeammate
@@ -258,7 +262,7 @@ function BottomBar() {
   return (
     <nav
       aria-label="Main"
-      className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden"
+      className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t bg-surface pb-[env(safe-area-inset-bottom)] in-[.thread]:hidden lg:hidden"
     >
       {PLACES.filter((p) => ON_PHONE.includes(p.to)).map((place) => (
         <NavLink

@@ -14,7 +14,7 @@ interface DialogProps {
   footer?: ReactNode;
   wide?: boolean;
   /** Makes the content a form; the footer then holds its submit button. */
-  onSubmit?: () => void;
+  onSubmit?: (() => void) | undefined;
 }
 
 /** A window over the page. On phones it comes up from the bottom edge. */

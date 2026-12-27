@@ -73,8 +73,8 @@ function Board({ data }: { data: Data }) {
   const ready = setup.has_model && setup.has_teammate && setup.has_conversation;
   const active = data.active_tasks.filter((t) => t.status !== "waiting_approval");
   return (
-    <div className="grid gap-9 xl:grid-cols-[minmax(0,1fr)_21rem] xl:gap-10">
-      <div className="grid min-w-0 content-start gap-9">
+    <div className="grid grid-cols-1 gap-9 xl:grid-cols-[minmax(0,1fr)_21rem] xl:gap-10">
+      <div className="grid min-w-0 grid-cols-1 content-start gap-9">
         {!ready && <FirstSteps setup={setup} />}
         {(data.approvals.length > 0 || data.attention.length > 0) && (
           <Section title="Needs you" aside={<TextLink to="/approvals">Open all</TextLink>}>
@@ -122,7 +122,7 @@ function Board({ data }: { data: Data }) {
           )}
         </Section>
       </div>
-      <div className="grid min-w-0 content-start gap-9 md:grid-cols-2 xl:grid-cols-1">
+      <div className="grid min-w-0 grid-cols-1 content-start gap-9 md:grid-cols-2 xl:grid-cols-1">
         {data.agents.length > 0 && (
           <Section title="Team" aside={<TextLink to="/teammates">Manage</TextLink>}>
             <Team agents={data.agents} />

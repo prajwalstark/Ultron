@@ -355,10 +355,12 @@ export interface MemoryFile {
   content: string;
   size: number;
   max_size: number;
+  version: string;
 }
 
 export interface MemoryIn {
   content: string;
+  version?: string | null;
 }
 
 export interface MessageIn {

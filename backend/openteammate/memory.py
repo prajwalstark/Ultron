@@ -11,10 +11,14 @@ an agent can be talked into writing one.
 
 from __future__ import annotations
 
+import fcntl
+import hashlib
 import io
 import re
 import shutil
 import zipfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
@@ -59,6 +63,14 @@ def looks_secret(text: str) -> bool:
     return False
 
 
+class MemoryChanged(ValueError):
+    """The file is no longer the one the writer has seen."""
+
+
+def version_of(content: str) -> str:
+    return hashlib.sha256(content.encode()).hexdigest()[:16]
+
+
 class MemoryStore:
     def __init__(self, root: Path) -> None:
         self.root = root
@@ -72,11 +84,28 @@ class MemoryStore:
         path = self._path(filename, owner_id)
         return path.read_text(encoding="utf-8") if path.exists() else _FILES[filename][1]
 
-    def write(self, filename: str, owner_id: str, content: str) -> None:
+    @contextmanager
+    def _locked(self, filename: str, owner_id: str) -> Iterator[None]:
+        """Several workers can add a note at once. Each has to see the notes of the others."""
+        folder = self._path(filename, owner_id).parent
+        folder.mkdir(parents=True, exist_ok=True)
+        with (folder / ".lock").open("w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            yield
+
+    def write(
+        self, filename: str, owner_id: str, content: str, *, version: str | None = None
+    ) -> None:
+        """Replace a file. With ``version``, only if the file still is that version."""
+        with self._locked(filename, owner_id):
+            if version is not None and version != version_of(self.read(filename, owner_id)):
+                raise MemoryChanged("This text was changed in the meantime")
+            self._write(filename, owner_id, content)
+
+    def _write(self, filename: str, owner_id: str, content: str) -> None:
         if len(content) > MAX_FILE:
             raise ValueError(f"{filename} can hold at most {MAX_FILE:,} characters")
         path = self._path(filename, owner_id)
-        path.parent.mkdir(parents=True, exist_ok=True)
         temp = path.with_suffix(".tmp")
         temp.write_text(content, encoding="utf-8")
         temp.replace(path)
@@ -91,12 +120,13 @@ class MemoryStore:
         if looks_secret(note):
             raise ValueError("That looks like a password, key or card number; it was not stored")
         filename = SCOPE_FILE[scope]
-        content = self.read(filename, owner_id)
-        if note.casefold() in content.casefold():
-            raise ValueError("That is already in memory")
         source = ", learned while reading outside content" if external else ""
         stamp = datetime.now(UTC).strftime("%Y-%m-%d")
-        self.write(filename, owner_id, f"{content.rstrip()}\n- {note} _({stamp}{source})_\n")
+        with self._locked(filename, owner_id):
+            content = self.read(filename, owner_id)
+            if note.casefold() in content.casefold():
+                raise ValueError("That is already in memory")
+            self._write(filename, owner_id, f"{content.rstrip()}\n- {note} _({stamp}{source})_\n")
 
     def remove_note(self, scope: Scope, owner_id: str, text: str) -> int:
         """Delete the bullets that contain ``text``. Returns how many were removed."""
@@ -104,16 +134,18 @@ class MemoryStore:
         if len(needle) < 3:
             raise ValueError("Give a longer piece of the note to remove")
         filename = SCOPE_FILE[scope]
-        lines = self.read(filename, owner_id).splitlines()
-        kept = [
-            ln for ln in lines if not (ln.lstrip().startswith("- ") and needle in ln.casefold())
-        ]
-        if len(kept) != len(lines):
-            self.write(filename, owner_id, "\n".join(kept) + "\n")
+        with self._locked(filename, owner_id):
+            lines = self.read(filename, owner_id).splitlines()
+            kept = [
+                ln for ln in lines if not (ln.lstrip().startswith("- ") and needle in ln.casefold())
+            ]
+            if len(kept) != len(lines):
+                self._write(filename, owner_id, "\n".join(kept) + "\n")
         return len(lines) - len(kept)
 
     def reset(self, filename: str, owner_id: str) -> None:
-        self._path(filename, owner_id).unlink(missing_ok=True)
+        with self._locked(filename, owner_id):
+            self._path(filename, owner_id).unlink(missing_ok=True)
 
     def delete_owner(self, kind: Literal["agents", "projects", "users"], owner_id: str) -> None:
         if _ID.match(owner_id):

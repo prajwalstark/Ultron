@@ -264,7 +264,6 @@ async def task_timeline(task_id: str, user: CurrentUser, services: Svc) -> list[
                 at=e.created_at,
                 title=e.message,
                 actor=e.actor,
-                body=e.type,
             )
             for e in events
             if not e.type.startswith("action.")  # shown as tool calls

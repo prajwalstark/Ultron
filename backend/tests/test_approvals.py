@@ -94,7 +94,11 @@ async def test_read_only_teammate_never_sees_changing_tools(
     ada = await api.agent(permission_level="read_only", toolsets=["files", "shell"])
     await give_tools(api, shop, ada, pre=True)
     brain.script(
-        "Ada", call("api_send_order", item="x"), call("run_command", command="ls"), finish()
+        "Ada",
+        call("api_send_order", item="x"),
+        call("run_command", command="ls"),
+        finish("Sent."),  # questioned, because nothing was sent
+        finish("I may only read, so nothing was sent."),
     )
     await api.until(await api.task(ada), "completed")
     offered = {t["function"]["name"] for t in brain.requests[0]["tools"]}

@@ -6,7 +6,7 @@ import asyncio
 from typing import Any
 
 from .conftest import Api
-from .fakes import Brain, Reply, call, calls, finish, say
+from .fakes import Brain, Reply, Shop, call, calls, finish, give_tools, say
 
 
 async def test_task_uses_tools_and_finishes_with_a_receipt(api: Api, brain: Brain) -> None:
@@ -55,6 +55,39 @@ async def test_workspace_downloads_cannot_leave_the_workspace(
             f"/api/tasks/{done['id']}/files/download", params={"path": path}
         )
         assert response.status_code == 404, path
+
+
+async def test_completion_is_questioned_once_when_an_outside_action_never_worked(
+    api: Api, brain: Brain, shop: Shop
+) -> None:
+    ada = await api.agent(permission_level="autonomous")
+    await give_tools(api, shop, ada)
+    shop.status = 500
+    brain.script(
+        "Ada",
+        call("api_save_note", item="hi"),
+        finish("The note is saved."),
+        finish("The note could not be saved."),
+    )
+    done = await api.until(await api.task(ada), "completed")
+    assert done["result"] == "The note could not be saved."
+    assert "api_save_note" in brain.requests[2]["messages"][-1]["content"]
+    assert done["receipt"]["actions"][0]["status"] == "failed"
+
+
+async def test_completion_is_accepted_when_a_failed_action_worked_later(
+    api: Api, brain: Brain, shop: Shop
+) -> None:
+    ada = await api.agent(permission_level="autonomous")
+    await give_tools(api, shop, ada)
+    brain.script(
+        "Ada",
+        call("save_note", item="hi"),  # not the tool's real name
+        call("api_save_note", item="hi"),
+        finish("The note is saved."),
+    )
+    done = await api.until(await api.task(ada), "completed")
+    assert done["result"] == "The note is saved."
 
 
 async def test_completion_is_refused_while_plan_steps_are_open(api: Api, brain: Brain) -> None:
@@ -111,13 +144,15 @@ async def test_unknown_tools_and_bad_arguments_go_back_to_the_model(api: Api, br
         "Ada",
         call("launch_rocket"),
         call("read_file", start_line="soon"),
+        finish("Launched."),  # questioned, because the launch never worked
         finish("Gave up on the rocket."),
     )
     done = await api.until(await api.task(ada), "completed")
-    sent = brain.requests[-1]["messages"]
+    sent = brain.requests[2]["messages"]
     assert "There is no tool 'launch_rocket'" in str(sent)
     assert "path" in sent[-1]["content"]
-    assert done["receipt"]["failed_calls"] == 2
+    assert done["receipt"]["failed_calls"] == 3
+    assert done["result"] == "Gave up on the rocket."
 
 
 async def test_repeating_the_same_call_is_stopped(api: Api, brain: Brain) -> None:

@@ -89,8 +89,8 @@ function Detail({ task }: { task: TaskDetail }) {
       }
       actions={<Actions task={task} />}
     >
-      <div className="grid gap-9 xl:grid-cols-[minmax(0,1fr)_21rem] xl:gap-10">
-        <div className="grid min-w-0 content-start gap-9">
+      <div className="grid grid-cols-1 gap-9 xl:grid-cols-[minmax(0,1fr)_21rem] xl:gap-10">
+        <div className="grid min-w-0 grid-cols-1 content-start gap-9">
           {pending.length > 0 && (
             <div className="grid gap-3">
               {task.saw_untrusted && <OutsideNote />}
@@ -112,7 +112,7 @@ function Detail({ task }: { task: TaskDetail }) {
           )}
           <Timeline task={task} />
         </div>
-        <div className="grid min-w-0 content-start gap-9 md:grid-cols-2 xl:grid-cols-1">
+        <div className="grid min-w-0 grid-cols-1 content-start gap-9 md:grid-cols-2 xl:grid-cols-1">
           {task.plan.length > 0 && <Plan steps={task.plan} />}
           <Section title="Request">
             <Panel className="grid gap-3">

@@ -44,6 +44,8 @@ def rest_spec(row: RestTool) -> ToolSpec:
         "additionalProperties": False,
     }
 
+    host = urlsplit(row.url).netloc
+
     async def handler(ctx: ToolContext, args: dict[str, Any]) -> ToolOutput:
         in_path = set(PLACEHOLDER.findall(row.url))
         # Quoting every reserved character keeps a value from adding path segments or a query.
@@ -93,5 +95,5 @@ def rest_spec(row: RestTool) -> ToolSpec:
         source_id=row.id,
         untrusted=True,
         repeatable=row.risk == Risk.READ,
-        describe=lambda a: f"{row.method} {row.url} with {json.dumps(a, ensure_ascii=False)[:300]}",
+        describe=lambda _: f"Use {row.name.replace('_', ' ')} on {host}",
     )

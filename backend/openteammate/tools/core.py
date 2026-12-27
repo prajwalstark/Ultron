@@ -117,7 +117,42 @@ async def unfinished_business(ctx: ToolContext) -> str:
                         "with outcome 'blocked' and say plainly that tests fail."
                     )
                 break
-    return ""
+        return await _failed_actions(session, ctx.task.id)
+
+
+#: Starts the question below, and is how a later attempt knows it was asked already.
+_ASKED = "These actions never worked"
+
+
+async def _failed_actions(session: AsyncSession, task_id: str) -> str:
+    """Ask once about actions that failed and were not made good later.
+
+    Only once, because the teammate may have reached the goal another way. The receipt shows what
+    failed either way.
+    """
+    rows = await session.scalars(
+        select(ToolCall)
+        .where(ToolCall.task_id == task_id)
+        .order_by(ToolCall.created_at, ToolCall.position)
+    )
+    failed: dict[str, None] = {}
+    for row in rows:
+        if row.name == "finish_task" and row.result.startswith(_ASKED):
+            return ""
+        # Calls of tools that do not exist have no risk.
+        if row.risk not in ("", Risk.WRITE, Risk.SEND, Risk.DESTRUCTIVE):
+            continue
+        if row.status == CallStatus.SUCCEEDED:
+            failed = {name: None for name in failed if not row.name.endswith(name)}
+        elif row.status in (CallStatus.FAILED, CallStatus.DENIED):
+            failed[row.name] = None
+    if not failed:
+        return ""
+    return (
+        f"{_ASKED}: {', '.join(failed)}. If the user asked for them, do them now or finish with "
+        "outcome 'blocked'. If the work is complete without them, call finish_task again and say in "
+        "the report what did not work."
+    )
 
 
 class AskUser(ToolArgs):
@@ -159,6 +194,7 @@ async def remember(ctx: ToolContext, args: Remember) -> str:
         ctx.services.memory.add_note(args.about, owner, args.note, external=ctx.task.saw_untrusted)
     except ValueError as exc:
         raise ToolError(str(exc)) from exc
+    await ctx.services.bus.to_user(ctx.user.id, {"type": "memory"})
     return "Saved to memory."
 
 
@@ -175,6 +211,7 @@ async def forget(ctx: ToolContext, args: Forget) -> str:
         )
     except ValueError as exc:
         raise ToolError(str(exc)) from exc
+    await ctx.services.bus.to_user(ctx.user.id, {"type": "memory"})
     return f"Removed {removed} note(s)." if removed else "No note matches that."
 
 

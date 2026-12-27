@@ -42,7 +42,7 @@ def database_url(migrated: Path, tmp_path: Path) -> Iterator[str]:
         shutil.copy(migrated, data / "openteammate.db")
         yield ""
         return
-    import asyncpg
+    import asyncpg  # type: ignore[import-untyped]
 
     base, _, _ = POSTGRES.rpartition("/")
     name = f"ot_{uuid.uuid4().hex[:12]}"
@@ -129,7 +129,7 @@ class Api:
                 while True:
                     detail = await self("GET", f"/tasks/{task_id}")
                     if detail["status"] in statuses:
-                        return detail
+                        return dict(detail)
                     if detail["status"] in ("completed", "failed", "cancelled", "needs_attention"):
                         break  # it will not move again by itself
                     await asyncio.sleep(0.02)

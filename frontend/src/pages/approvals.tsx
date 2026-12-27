@@ -55,7 +55,7 @@ function Waiting() {
             {requests.length > 0 && (
               <div className="grid gap-4">
                 {requests.map((request) => (
-                  <ApprovalCard key={request.id} approval={request} />
+                  <ApprovalCard key={request.id} approval={request} heading="h2" />
                 ))}
               </div>
             )}

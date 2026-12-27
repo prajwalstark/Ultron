@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import stat
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -21,7 +22,7 @@ from openteammate.llm.base import LLMMessage, ToolCallRequest, ToolDefinition
 from openteammate.llm.textproto import extract, flatten
 from openteammate.logs import JsonFormatter
 from openteammate.mcp_client.manager import _PinnedTransport
-from openteammate.memory import MemoryStore, looks_secret
+from openteammate.memory import MemoryChanged, MemoryStore, looks_secret, version_of
 from openteammate.models import PermissionLevel, Risk, new_id
 from openteammate.runtime.policy import Decision, decide, effective_level
 from openteammate.runtime.prompt import fit
@@ -191,6 +192,31 @@ def test_ordinary_notes_are_remembered(text: str, tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="already"):
         store.add_note("user", owner, text.upper())
     assert store.remove_note("user", owner, text[:12]) == 1
+
+
+def test_notes_from_several_workers_at_once_are_all_kept(tmp_path: Path) -> None:
+    owner = new_id()
+
+    def add(worker: int) -> None:
+        store = MemoryStore(tmp_path)
+        for n in range(10):
+            store.add_note("user", owner, f"Fact {worker}-{n} is worth keeping")
+
+    with ThreadPoolExecutor(6) as pool:
+        list(pool.map(add, range(6)))
+    text = MemoryStore(tmp_path).read("USER.md", owner)
+    assert text.count("worth keeping") == 60
+
+
+def test_an_edit_does_not_overwrite_a_newer_note(tmp_path: Path) -> None:
+    store, owner = MemoryStore(tmp_path), new_id()
+    seen = version_of(store.read("USER.md", owner))
+    store.add_note("user", owner, "Kim likes tea")
+    with pytest.raises(MemoryChanged):
+        store.write("USER.md", owner, "# About me", version=seen)
+    assert "tea" in store.read("USER.md", owner)
+    store.write("USER.md", owner, "# Mine", version=version_of(store.read("USER.md", owner)))
+    assert store.read("USER.md", owner) == "# Mine"
 
 
 def test_memory_files_cannot_be_addressed_by_path(tmp_path: Path) -> None:

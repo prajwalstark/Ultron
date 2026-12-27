@@ -37,8 +37,9 @@ def sandbox(request: pytest.FixtureRequest, tmp_path: Path) -> Sandbox:
     if not _available(request.param):
         pytest.skip(f"{request.param} is not available here")
     settings = Settings(_env_file=None, data_dir=tmp_path / "data", sandbox_image=IMAGE)
-    made: Sandbox = {"bwrap": BubblewrapSandbox, "docker": DockerSandbox}[request.param](settings)
-    return made
+    if request.param == "bwrap":
+        return BubblewrapSandbox(settings)
+    return DockerSandbox(settings)
 
 
 async def test_commands_are_confined(sandbox: Sandbox, tmp_path: Path) -> None:

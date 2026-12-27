@@ -15,6 +15,7 @@ from pathlib import Path
 import httpx
 import pytest
 import websockets
+from websockets.typing import Origin
 
 from .conftest import OWNER, REDIS, Api
 from .fakes import Brain, Reply, call, finish, say
@@ -150,11 +151,13 @@ async def test_live_updates_reach_only_the_right_browser(
         (None, {"Cookie": cookie}),
     ):
         with pytest.raises(websockets.exceptions.InvalidStatus):
-            async with websockets.connect(address, origin=origin, additional_headers=headers):  # type: ignore[arg-type]
+            async with websockets.connect(
+                address, origin=Origin(origin) if origin else None, additional_headers=headers
+            ):
                 pass
     async with websockets.connect(
-        address, origin=server.url, additional_headers={"Cookie": cookie}
-    ) as live:  # type: ignore[arg-type]
+        address, origin=Origin(server.url), additional_headers={"Cookie": cookie}
+    ) as live:
         assert json.loads(await live.recv()) == {"type": "ready"}
         talk = await remote("POST", "/conversations", {"agent_ids": [ada["id"]]})
         brain.script("Ada", say("Hello there Kim", drip=0.1))

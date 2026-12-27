@@ -17,12 +17,20 @@ All notable changes to this project are recorded here. The format follows
 - Live updates over a WebSocket, with optional Redis when workers run separately.
 - `openteammate` command line: serve, worker, migrate, backup, restore, key rotation, password reset.
 - Browsing and downloading the files a task produced.
-- Web interface, in progress: sign-in and setup, overview, tasks, approvals and activity, with live
-  updates, light and dark themes and phone layouts. Its types are generated from the API document.
+- Web interface for every part of the app: overview, chat with groups, mentions, files and live
+  answers, teammates with seven ready-made roles, tasks, approvals, automations, integrations, custom
+  tools, MCP servers, activity and settings. It has light and dark themes, works on phones, can be
+  installed, and is checked against WCAG 2.2 AA. Its types are generated from the API document.
+- Browser tests that run the real server with a scripted model, and unit tests for the interface.
+- Memory files carry a version, so an edit cannot overwrite a note that a teammate added meanwhile.
 - Test suite that drives the real runtime against scripted model servers, on SQLite and PostgreSQL.
 
 ### Fixed
 
+- A task counted as completed although its only outside action had failed. The teammate now has to do
+  it, say that it is blocked, or explain in its report what did not work.
+- Notes that several workers saved at the same moment could overwrite each other.
+- Requests for approval of custom tools showed raw data instead of a sentence.
 - Tool calls from the last allowed step ran but were lost when a run reached its step limit.
 - A custom tool that returned a `status` field crashed the run.
 - One failed chat reply stopped a conversation from ever being summarized.

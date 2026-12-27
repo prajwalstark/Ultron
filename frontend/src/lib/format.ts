@@ -81,11 +81,23 @@ export const WEEKDAYS = [
   "Saturday",
 ] as const;
 
+/** "17:05" the way this device writes times. */
+export function timeOfDay(time: string): string {
+  const [hour = 0, minute = 0] = time.split(":").map(Number);
+  return new Date(2000, 0, 1, hour, minute).toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
 export function describeSchedule(config: Partial<ScheduleConfig>): string {
-  const time = config.time ?? "09:00";
+  const raw = config.time ?? "09:00";
+  const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const elsewhere = config.timezone && config.timezone !== here;
+  const time = `${timeOfDay(raw)}${elsewhere ? ` (${config.timezone?.replace(/_/g, " ")})` : ""}`;
   switch (config.mode) {
     case "hourly":
-      return `Every hour at ${time.slice(3)} past`;
+      return `Every hour at ${raw.slice(3)} past`;
     case "daily":
       return `Every day at ${time}`;
     case "weekly": {
@@ -133,7 +145,7 @@ export function describeTrigger(automation: Pick<AutomationOut, "kind" | "config
       return `On ${config["important_only"] ? "important" : "new"} email ${parts.join(" ")}`.trim();
     }
     case "github":
-      return `On ${GITHUB[text("event")] ?? "an event"} in ${text("repo")}`;
+      return `On ${GITHUB[text("event")] ?? "an event"} in ${text("repo") || "a repository"}`;
     case "webhook":
       return "When its web address is called";
     default:
@@ -145,4 +157,29 @@ export function describeTrigger(automation: Pick<AutomationOut, "kind" | "config
 export function currentStep(task: TaskOut): string {
   const step = task.plan.find((s) => s.status === "in_progress");
   return step?.title ?? task.status_reason;
+}
+
+const BROWSERS: [RegExp, string][] = [
+  [/Edg\//, "Edge"],
+  [/OPR\//, "Opera"],
+  [/Firefox\/|FxiOS\//, "Firefox"],
+  [/Chrome\/|CriOS\//, "Chrome"],
+  [/Safari\//, "Safari"],
+];
+const SYSTEMS: [RegExp, string][] = [
+  [/iPhone/, "iPhone"],
+  [/iPad/, "iPad"],
+  [/Android/, "Android"],
+  [/Windows/, "Windows"],
+  [/Mac OS X/, "Mac"],
+  [/CrOS/, "ChromeOS"],
+  [/Linux/, "Linux"],
+];
+
+/** "Firefox on Windows" from what a browser says about itself. */
+export function deviceName(agent: string): string {
+  const browser = BROWSERS.find(([pattern]) => pattern.test(agent))?.[1];
+  const system = SYSTEMS.find(([pattern]) => pattern.test(agent))?.[1];
+  if (browser && system) return `${browser} on ${system}`;
+  return browser ?? system ?? (agent.slice(0, 80) || "Unknown device");
 }

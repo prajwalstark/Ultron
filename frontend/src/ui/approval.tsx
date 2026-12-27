@@ -18,9 +18,12 @@ const FRESH = ["GET /approvals", "GET /counts", "GET /overview", "GET /tasks/{ta
 export function ApprovalCard({
   approval,
   showTask = true,
+  heading: Heading = "h3",
 }: {
   approval: ApprovalOut;
   showTask?: boolean;
+  /** Its place below the other headings of the page. */
+  heading?: "h2" | "h3";
 }) {
   const { byId } = useAgents();
   const agent = approval.agent_id ? byId.get(approval.agent_id) : undefined;
@@ -46,9 +49,9 @@ export function ApprovalCard({
       <header className="flex items-start gap-3 bg-signal-soft px-4 py-3">
         {agent && <Flag avatar={agent.avatar} size={28} className="mt-0.5" />}
         <div className="min-w-0 flex-1">
-          <h3 className="font-semibold">
+          <Heading className="font-semibold">
             <Ask agent={agent} summary={approval.summary} />
-          </h3>
+          </Heading>
           <p className="text-sm">{approval.reason}</p>
         </div>
         <RiskTag risk={approval.risk} />
@@ -153,9 +156,13 @@ export function ApprovalCard({
 }
 
 function Ask({ agent, summary }: { agent: AgentOut | undefined; summary: string }) {
+  // "GET" keeps its capitals, "Send an email" becomes part of the sentence.
+  const text = /^[A-Z][a-z]/.test(summary)
+    ? summary.charAt(0).toLowerCase() + summary.slice(1)
+    : summary;
   return (
     <>
-      {agent?.name ?? "A teammate"} wants to {summary.charAt(0).toLowerCase() + summary.slice(1)}
+      {agent?.name ?? "A teammate"} wants to {text}
     </>
   );
 }

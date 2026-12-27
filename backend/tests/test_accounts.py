@@ -79,7 +79,7 @@ async def test_requests_from_other_sites_are_refused(api: Api) -> None:
 async def test_tokens_are_limited_to_work_and_expire_with_revocation(api: Api) -> None:
     token = await api("POST", "/auth/tokens", {"label": "script", "days": 1})
     cookie = api.http.cookies
-    api.http.cookies = {}  # type: ignore[assignment]
+    api.http.cookies = {}
     bearer = {"Authorization": f"Bearer {token['token']}"}
     for name in ("X-OpenTeammate", "Origin"):
         api.http.headers.pop(name)
@@ -101,7 +101,7 @@ async def test_tokens_are_limited_to_work_and_expire_with_revocation(api: Api) -
     api.http.headers.update({"X-OpenTeammate": "1", "Origin": ORIGIN})
     api.http.cookies = cookie
     await api("DELETE", f"/auth/sessions/{token['id']}")
-    api.http.cookies = {}  # type: ignore[assignment]
+    api.http.cookies = {}
     assert (await api.http.get("/api/agents", headers=bearer)).status_code == 401
 
 
@@ -134,7 +134,7 @@ async def test_nobody_can_reach_another_persons_data(
     [mine] = [s for s in await api("GET", "/auth/sessions") if s["current"]]
     owner_id = (await api("GET", "/auth/state"))["user"]["id"]
 
-    hidden = [
+    hidden: list[tuple[str, str, Any]] = [
         ("GET", f"/agents/{ada['id']}", None), ("PATCH", f"/agents/{ada['id']}", {"paused": True}),
         ("DELETE", f"/agents/{ada['id']}", None), ("GET", f"/agents/{ada['id']}/grants", None),
         ("PUT", f"/agents/{ada['id']}/grants", []),

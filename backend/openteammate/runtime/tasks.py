@@ -154,7 +154,7 @@ async def settle(
     tx.record(
         task.user_id,
         f"task.{status.value}",
-        f"{text}: {task.title}" + (f". {reason}" if reason else ""),
+        f"{text}: {task.title}" + (f" ({reason})" if reason else ""),
         actor="agent" if status in (TaskStatus.COMPLETED, TaskStatus.NEEDS_ATTENTION) else "system",
         task_id=task.id,
         agent_id=task.agent_id,

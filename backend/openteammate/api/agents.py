@@ -16,7 +16,7 @@ from ..integrations.registry import PROVIDERS
 from ..integrations.rest import rest_spec
 from ..llm.registry import usable_providers
 from ..mcp_client.manager import mcp_spec
-from ..memory import MAX_FILE
+from ..memory import MAX_FILE, MemoryChanged, version_of
 from ..models import (
     ACTIVE,
     Agent,
@@ -177,10 +177,16 @@ class MemoryFile(Out):
     content: str
     size: int
     max_size: int = MAX_FILE
+    version: str
 
 
 class MemoryIn(In):
     content: str = Field(max_length=MAX_FILE)
+    version: str | None = Field(
+        default=None,
+        max_length=64,
+        description="The version these changes are based on. Refused with 409 if it is outdated.",
+    )
 
 
 # --- Teammates --------------------------------------------------------------------------------
@@ -511,7 +517,12 @@ async def _owner_name(session: AsyncSession, user: User, file: str, owner_id: st
 def _memory(services: Any, file: str, owner_id: str, name: str) -> MemoryFile:
     content = services.memory.read(file, owner_id)
     return MemoryFile(
-        file=file, owner_id=owner_id, owner_name=name, content=content, size=len(content)
+        file=file,
+        owner_id=owner_id,
+        owner_name=name,
+        content=content,
+        size=len(content),
+        version=version_of(content),
     )
 
 
@@ -570,7 +581,11 @@ async def write_memory(
 ) -> MemoryFile:
     async with services.tx() as tx:
         name = await _owner_name(tx.session, user, file, owner_id)
-        services.memory.write(file, owner_id, body.content)
+        try:
+            services.memory.write(file, owner_id, body.content, version=body.version)
+        except MemoryChanged as exc:
+            raise ApiError(409, str(exc)) from exc
+        tx.live(user.id, "memory")
         tx.record(user.id, "memory.edited", f"Edited {file} of {name}", actor="user")
     return _memory(services, file, owner_id, name)
 
@@ -583,5 +598,6 @@ async def reset_memory(
     async with services.tx() as tx:
         name = await _owner_name(tx.session, user, file, owner_id)
         services.memory.reset(file, owner_id)
+        tx.live(user.id, "memory")
         tx.record(user.id, "memory.reset", f"Reset {file} of {name}", actor="user")
     return _memory(services, file, owner_id, name)
