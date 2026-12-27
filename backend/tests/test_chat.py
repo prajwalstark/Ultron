@@ -126,6 +126,10 @@ async def test_stop_keeps_the_partial_answer_and_continue_resumes(
     assert message["status"] == "working"
     await api("POST", f"/messages/{message['id']}/stop")
     stopped = await answer(api, talk, status="stopped")
+    async with asyncio.timeout(5):
+        while not stopped["content"]:  # stopping takes effect before the last words are saved
+            await asyncio.sleep(0.02)
+            stopped = await answer(api, talk, status="stopped")
     assert "one" in stopped["content"] and "six" not in stopped["content"]
     brain.script("Ada", say("Six."))
     await api("POST", f"/messages/{message['id']}/continue")
@@ -158,6 +162,29 @@ async def test_the_browser_hears_about_words_that_are_saved_after_a_stop(
                 page = await api("GET", f"/conversations/{talk['id']}/messages")
                 message = page["messages"][-1]
     assert message["status"] == "stopped"
+
+
+async def test_stopping_an_answer_that_is_being_saved_does_not_lose_it(
+    api: Api, brain: Brain, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    save, saving = _Stream._save, asyncio.Event()
+
+    async def slowly(stream: _Stream, text: str) -> None:
+        saving.set()
+        await asyncio.sleep(0.3)
+        await save(stream, text)
+
+    monkeypatch.setattr(_Stream, "_save", slowly)
+    ada = await api.agent()
+    talk = await api("POST", "/conversations", {"agent_ids": [ada["id"]]})
+    brain.script("Ada", say("All the words."))
+    await send(api, talk, "Hello")
+    async with asyncio.timeout(5):
+        await saving.wait()
+        [_, reply] = (await api("GET", f"/conversations/{talk['id']}/messages"))["messages"]
+        await api("POST", f"/messages/{reply['id']}/stop")
+        while (await answer(api, talk, status="stopped"))["content"] != "All the words.":
+            await asyncio.sleep(0.02)
 
 
 async def test_a_worker_that_lost_its_task_does_not_change_the_reply(

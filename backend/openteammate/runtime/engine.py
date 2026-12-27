@@ -1038,6 +1038,15 @@ class _Stream:
                 )
 
     async def close(self) -> None:
+        """Send and save what is left, also when the run is stopped in the middle of this."""
+        rest = asyncio.create_task(self._finish())
+        try:
+            await asyncio.shield(rest)
+        except asyncio.CancelledError:
+            await rest
+            raise
+
+    async def _finish(self) -> None:
         await self._send()
         if self.run.message_id and self.text:
             await self._save(self.text)

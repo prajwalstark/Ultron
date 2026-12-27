@@ -1,6 +1,6 @@
 # OpenTeammate
 
-Last updated: 2026-12-27 03:59 PM CST
+Last updated: 2026-12-27 04:38 PM CST
 
 [![CI](https://github.com/prajwalstark/Ultron/actions/workflows/ci.yml/badge.svg)](https://github.com/prajwalstark/Ultron/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/prajwalstark/Ultron)](LICENSE)
@@ -166,7 +166,10 @@ Run these in the folder of the installation.
 
 ## Known limits
 
-- A teammate is as good as its model. Small local models lose track in long tasks.
+- A teammate is as good as its model. Small local models lose track in long tasks, and make mistakes
+  in short ones. OpenTeammate checks that the work in a report was really done, and not that it is
+  right: in one of our tries, a small model wrote a program for the first ten prime numbers, ran it,
+  and called it correct, but it printed only four. Look at results that matter.
 - Images can be attached, but teammates cannot look at them yet.
 - When a coding task is split, each part works on its own copy. Changes are not merged for you.
 - Notifications reach a phone while the app is open or in the background, and not after the system
