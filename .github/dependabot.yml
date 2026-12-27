@@ -25,7 +25,10 @@ updates:
     directories: [/, /deploy/sandbox]
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }
+    # Major versions are a decision: PostgreSQL, for one, cannot read the files of an older one.
+    ignore: [{ dependency-name: "*", update-types: ["version-update:semver-major"] }]
   - package-ecosystem: docker-compose
     directory: /
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }
+    ignore: [{ dependency-name: "*", update-types: ["version-update:semver-major"] }]

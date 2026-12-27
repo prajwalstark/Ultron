@@ -165,3 +165,13 @@ async def test_a_teammate_uses_what_it_remembered(api: Api, brain: Brain) -> Non
     await api.until(await api.task(ada), "completed")
     await api.until(await api.task(ada), "completed")
     assert "Kim prefers short emails" in brain.requests[-1]["messages"][0]["content"]
+
+
+async def test_the_same_name_at_the_same_moment_is_not_a_server_error(api: Api) -> None:
+    body = {"name": "shop", "description": "Look something up", "url": "https://example.com/"}
+    async with asyncio.TaskGroup() as group:
+        tools = [group.create_task(api.http.post("/api/rest-tools", json=body)) for _ in range(6)]
+        ada = {"name": "Ada", "role": "Engineer"}
+        agents = [group.create_task(api.http.post("/api/agents", json=ada)) for _ in range(6)]
+    assert sorted({r.result().status_code for r in tools}) == [201, 409]
+    assert {r.result().status_code for r in agents} <= {201, 409}

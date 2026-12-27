@@ -56,10 +56,11 @@ function Reply({ message, agent }: MessageProps) {
     message.status === "queued" || message.status === "working" || message.status === "waiting";
   const draft = useLive((state) => state.drafts[message.id]);
   const text = message.content || draft?.text || "";
-  // The saved text replaces the streamed one.
+  // The saved text replaces the streamed one, which stays visible until then.
+  const saved = !active && Boolean(message.content);
   useEffect(() => {
-    if (!active) dropDraft(message.id);
-  }, [active, message.id]);
+    if (saved) dropDraft(message.id);
+  }, [saved, message.id]);
   const stop = useAct("POST /messages/{message_id}/stop", { refresh: ["GET /conversations"] });
   const path = { message_id: message.id };
   const thinking = message.thinking || draft?.thinking || "";

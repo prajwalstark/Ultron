@@ -1010,10 +1010,26 @@ class _Stream:
             self.pending[kind] = ""
 
     async def _save(self, text: str) -> None:
-        async with self.run.services.tx() as tx:
-            await tx.session.execute(
-                update(Message).where(Message.id == self.run.message_id).values(content=text)
+        run = self.run
+        async with run.services.tx() as tx:
+            task = await tx.session.get(
+                Task, run.task.id, with_for_update=not run.services.db.is_sqlite
             )
+            if task is None:
+                return
+            stopped = task.status == TaskStatus.CANCELLED
+            if task.lease_token != run.lease and not stopped:
+                return  # another worker writes this reply now
+            await tx.session.execute(
+                update(Message).where(Message.id == run.message_id).values(content=text)
+            )
+            if stopped:  # the browser has loaded the reply already, without the last words
+                tx.live(
+                    task.user_id,
+                    "message",
+                    conversation_id=task.conversation_id,
+                    message_id=run.message_id,
+                )
 
     async def close(self) -> None:
         await self._send()

@@ -113,8 +113,17 @@ services:
   worker:
     <<: *app
     profiles: [workers]
-    command: [worker]
-    healthcheck: { disable: true }
+    command: [worker, --alive-file, /tmp/alive]
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import os, sys, time; sys.exit(time.time() - os.path.getmtime("/tmp/alive") > 40)
+      interval: 15s
+      timeout: 5s
+      start_period: 60s
+      start_interval: 1s
     depends_on:
       app: { condition: service_healthy }
       redis: { condition: service_healthy }

@@ -11,7 +11,7 @@ import signal
 import sys
 from pathlib import Path
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text
 
 from . import __version__
 from .config import Settings, get_settings
@@ -21,6 +21,7 @@ from .logs import configure_logging
 from .maintenance import MaintenanceError, backup, restore, rotate_key
 from .models import AuthSession, User
 from .security.auth import hash_password
+from .services import Services
 
 logger = logging.getLogger(__name__)
 
@@ -44,9 +45,20 @@ def _serve(settings: Settings) -> None:
     )
 
 
-async def _work(settings: Settings) -> None:
+async def _show_life(services: Services, file: Path) -> None:
+    """Touch a file for as long as this process and its database connection work."""
+    while True:
+        try:
+            async with asyncio.timeout(5), services.db.read() as session:
+                await session.execute(text("SELECT 1"))
+            file.touch()  # noqa: ASYNC240 - one short call every ten seconds
+        except Exception:
+            logger.exception("the database is not available")
+        await asyncio.sleep(10)
+
+
+async def _work(settings: Settings, alive_file: Path | None) -> None:
     from .runtime.worker import Worker
-    from .services import Services
 
     if not settings.redis_url:
         logger.warning(
@@ -61,9 +73,13 @@ async def _work(settings: Settings) -> None:
     for name in (signal.SIGTERM, signal.SIGINT):
         asyncio.get_running_loop().add_signal_handler(name, stop.set)
     await worker.start()
+    life = asyncio.create_task(_show_life(services, alive_file)) if alive_file else None
     try:
         await stop.wait()
     finally:
+        if life and alive_file:
+            life.cancel()
+            alive_file.unlink(missing_ok=True)  # noqa: ASYNC240 - nothing else runs any more
         await worker.stop()
         await services.close()
         lock.release()
@@ -97,7 +113,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=__version__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("serve", help="run the web server, with a worker unless it is turned off")
-    commands.add_parser("worker", help="run only a worker, next to a server that has none")
+    work = commands.add_parser("worker", help="run a worker without a web server")
+    work.add_argument("--alive-file", type=Path, help="touch this file every 10 s, for monitoring")
     commands.add_parser("migrate", help="update the database schema (serve does this too)")
     make = commands.add_parser("backup", help="write a backup archive")
     make.add_argument("target", type=Path, nargs="?", default=Path())
@@ -116,7 +133,7 @@ def _run(args: argparse.Namespace, settings: Settings) -> None:
         case "serve":
             _serve(settings)
         case "worker":
-            asyncio.run(_work(settings))
+            asyncio.run(_work(settings, args.alive_file))
         case "migrate":
             settings.ensure_dirs()
             run_migrations(settings.database_url)

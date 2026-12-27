@@ -86,8 +86,30 @@ for (const [name, prepare] of Object.entries(GROUPS))
       await page.emulateMedia({ colorScheme: "dark" });
       // Only the colors differ in the dark theme.
       const dark = await new AxeBuilder({ page }).withRules("color-contrast").analyze();
-      for (const { id, nodes } of [...light.violations, ...dark.violations])
-        problems.push(`${path}: ${id} ${nodes.map((n) => n.target).join(" | ")}`);
+      for (const [theme, { violations }] of Object.entries({ light, dark }))
+        for (const { id, nodes } of violations)
+          for (const { target, failureSummary } of nodes)
+            problems.push(`${path} (${theme}): ${id} at ${target}\n${failureSummary}`);
     }
     expect(problems).toEqual([]);
   });
+
+test("without motion, the whole page changes its theme at once", async ({ page, api }) => {
+  const done = await api.task(await api.agent("Mina"), "Write the launch notes for Ibis");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto(`/tasks/${done.id}`);
+  await page.waitForLoadState("networkidle");
+  const colors = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll("body *")].map((element) => {
+        const { color, backgroundColor } = getComputedStyle(element);
+        return `${element.tagName} ${color} on ${backgroundColor}`;
+      }),
+    );
+  const light = await colors();
+  await page.emulateMedia({ colorScheme: "dark" });
+  const first = await colors();
+  await page.waitForTimeout(500);
+  expect(first).toEqual(await colors());
+  expect(first).not.toEqual(light);
+});

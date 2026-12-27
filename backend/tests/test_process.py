@@ -181,6 +181,20 @@ async def test_live_updates_reach_only_the_right_browser(
         assert {"message", "delta"} <= seen
 
 
+async def test_a_worker_shows_that_it_is_alive(server: Process, tmp_path: Path) -> None:
+    code, output = await server.run("migrate")
+    assert code == 0, output
+    alive = tmp_path / "alive"
+    worker = await server.spawn("worker", "--alive-file", str(alive))
+    async with asyncio.timeout(15):
+        while not alive.exists():
+            assert worker.returncode is None, server.log.read_text()
+            await asyncio.sleep(0.05)
+    worker.terminate()
+    assert await asyncio.wait_for(worker.wait(), 10) == 0
+    assert not alive.exists()
+
+
 async def test_a_separate_worker_shares_the_queue(server: Process, brain: Brain) -> None:
     if not REDIS:
         pytest.skip("needs OPENTEAMMATE_TEST_REDIS_URL")

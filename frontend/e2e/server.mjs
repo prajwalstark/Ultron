@@ -20,11 +20,16 @@ const app = spawn("uv", ["run", "--no-sync", "python", "-m", "openteammate", "se
     OPENTEAMMATE_LOG_FORMAT: "text",
   },
 });
+let stopping = false;
 app.stdout.pipe(log);
 app.stderr.pipe(log);
 app.on("close", (code) => {
   rmSync(data, { recursive: true, force: true });
-  if (code) console.error(readFileSync(LOG, "utf8").slice(-4000));
+  if (code && !stopping) console.error(readFileSync(LOG, "utf8").slice(-4000));
   process.exit(code ?? 0);
 });
-for (const signal of ["SIGTERM", "SIGINT"]) process.on(signal, () => app.kill("SIGTERM"));
+for (const signal of ["SIGTERM", "SIGINT"])
+  process.on(signal, () => {
+    stopping = true;
+    app.kill("SIGTERM");
+  });

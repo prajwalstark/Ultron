@@ -33,25 +33,33 @@ export class Api {
     return this.send("POST", "/tasks", { agent_id: agent.id, description });
   }
 
-  /** A custom tool that reaches the stand-in for an outside service, given to a teammate. */
-  async tool(agent: AgentOut, kind: "remove_order" | "post_update"): Promise<void> {
-    const remove = kind === "remove_order";
+  /** Custom tools that reach the stand-in for an outside service. The setup adds them once. */
+  async addTools(): Promise<void> {
+    const parameters = (...names: string[]) => names.map((name) => ({ name, required: true }));
+    await this.send("POST", "/rest-tools", {
+      name: "remove_order",
+      description: "Delete an order",
+      method: "DELETE",
+      risk: "destructive",
+      url: `${MODEL}/orders/{order}`,
+      parameters: parameters("order"),
+    });
+    await this.send("POST", "/rest-tools", {
+      name: "post_update",
+      description: "Post an update",
+      method: "POST",
+      risk: "send",
+      url: `${MODEL}/posts`,
+      parameters: parameters("channel", "text"),
+    });
+  }
+
+  /** Let a teammate use one of them. */
+  async tool(agent: AgentOut, name: "remove_order" | "post_update"): Promise<void> {
     const all = await this.send<{ id: string; name: string }[]>("GET", "/rest-tools");
-    const { id } =
-      all.find((t) => t.name === kind) ??
-      (await this.send<{ id: string }>("POST", "/rest-tools", {
-        name: kind,
-        description: remove ? "Delete an order" : "Post an update",
-        method: remove ? "DELETE" : "POST",
-        risk: remove ? "destructive" : "send",
-        url: `${MODEL}/${remove ? `orders/{order}` : "posts"}`,
-        parameters: (remove ? ["order"] : ["channel", "text"]).map((name) => ({
-          name,
-          required: true,
-        })),
-      }));
+    const id = all.find((t) => t.name === name)?.id;
     await this.send("PUT", `/agents/${agent.id}/grants`, [
-      { source: "rest", source_id: id, tool: kind },
+      { source: "rest", source_id: id, tool: name },
     ]);
   }
 }

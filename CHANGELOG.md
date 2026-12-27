@@ -38,6 +38,13 @@ All notable changes to this project are recorded here. The format follows
 
 - A named pipe left in a workspace by a command could block the server for good when a teammate wrote
   to it, and folders that a command had made read-only were never deleted.
+- The last words of a reply that was stopped could be missing until the page was loaded again, and a
+  worker that had lost its task could overwrite the finished reply.
+- Two requests that saved the same name at the same moment gave one of them a server error on
+  PostgreSQL.
+- With reduced motion, text could keep the color of the old theme for a moment after a change.
+- The server did not start wherever it found bubblewrap, and the installer reported a failure with the
+  profile `workers`, because a worker had no health check. `openteammate worker --alive-file` has one.
 - A task counted as completed although its only outside action had failed. The teammate now has to do
   it, say that it is blocked, or explain in its report what did not work.
 - Notes that several workers saved at the same moment could overwrite each other.

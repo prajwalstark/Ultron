@@ -245,7 +245,9 @@
     ::after {
       animation-duration: 0.01ms !important;
       animation-iteration-count: 1 !important;
-      transition-duration: 0.01ms !important;
+      /* Not a very short duration: that would animate every change, one nested element after
+         the other. */
+      transition: none !important;
       scroll-behavior: auto !important;
     }
   }

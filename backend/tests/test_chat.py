@@ -5,6 +5,10 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+import pytest
+
+from openteammate.models import Task
+from openteammate.runtime.engine import TaskRun, _Stream
 from openteammate.services import Services
 
 from .conftest import Api
@@ -126,6 +130,50 @@ async def test_stop_keeps_the_partial_answer_and_continue_resumes(
     brain.script("Ada", say("Six."))
     await api("POST", f"/messages/{message['id']}/continue")
     assert (await answer(api, talk))["content"] == "Six."
+
+
+async def test_the_browser_hears_about_words_that_are_saved_after_a_stop(
+    api: Api, brain: Brain, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    save = _Stream._save
+
+    async def slowly(stream: _Stream, text: str) -> None:
+        await asyncio.sleep(0.3)
+        await save(stream, text)
+
+    monkeypatch.setattr(_Stream, "_save", slowly)
+    ada = await api.agent()
+    talk = await api("POST", "/conversations", {"agent_ids": [ada["id"]]})
+    user = (await api("GET", "/auth/state"))["user"]["id"]
+    brain.script("Ada", Reply(text="one two three four five six", drip=0.25))
+    async with services.bus.subscribe(f"user:{user}") as events, asyncio.timeout(8):
+        await send(api, talk, "Count")
+        while (await events.get())["type"] != "delta":
+            pass
+        [_, message] = (await api("GET", f"/conversations/{talk['id']}/messages"))["messages"]
+        await api("POST", f"/messages/{message['id']}/stop")
+        # A browser loads the message when it is told to, and not at any other time.
+        while "one" not in message["content"]:
+            if (await events.get())["type"] == "message":
+                page = await api("GET", f"/conversations/{talk['id']}/messages")
+                message = page["messages"][-1]
+    assert message["status"] == "stopped"
+
+
+async def test_a_worker_that_lost_its_task_does_not_change_the_reply(
+    api: Api, brain: Brain, services: Services
+) -> None:
+    ada = await api.agent()
+    talk = await api("POST", "/conversations", {"agent_ids": [ada["id"]]})
+    brain.script("Ada", say("The right answer."))
+    await send(api, talk, "Hello")
+    reply = await answer(api, talk)
+    async with services.db.read() as session:
+        task = await session.get_one(Task, reply["task"]["id"])
+    late = TaskRun(services, task, "a lease from before")
+    late.message_id = reply["id"]
+    await _Stream(late)._save("Old words")
+    assert (await answer(api, talk))["content"] == "The right answer."
 
 
 async def test_a_model_problem_is_explained_in_the_chat_and_can_be_continued(

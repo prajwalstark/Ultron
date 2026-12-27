@@ -8,3 +8,8 @@ condition = "AND"
 paths = ['''^(/repo/)?backend/(tests/test_units\.py|\.pytest_cache/.*)$''']
 regexTarget = "line"
 regexes = ['''AKIA[0-9A-Z]{16}''']
+
+# Written by the browser tests about a server that is gone when they end. Git ignores the folder.
+[[allowlists]]
+description = "Output of the browser tests"
+paths = ['''^(/repo/)?frontend/test-results/''']

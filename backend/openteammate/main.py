@@ -15,6 +15,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -174,10 +175,18 @@ def _add_error_handlers(app: FastAPI) -> None:
     async def locked(_: Request, exc: Exception) -> Response:
         return problem(409, str(exc))
 
+    async def duplicate(_: Request, exc: Exception) -> Response:
+        """Two requests passed the same check for a free name before either was saved."""
+        cause = getattr(exc, "orig", None)
+        if getattr(cause, "sqlstate", "") != "23505" and "UNIQUE constraint" not in str(cause):
+            raise exc
+        return problem(409, "This was saved twice at the same moment. Load the page and try again")
+
     app.add_exception_handler(ApiError, expected)
     app.add_exception_handler(HTTPException, http)
     app.add_exception_handler(RequestValidationError, invalid)
     app.add_exception_handler(VaultError, locked)
+    app.add_exception_handler(IntegrityError, duplicate)
 
 
 def _add_frontend(app: FastAPI, root: Path) -> None:
