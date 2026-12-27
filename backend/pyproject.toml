@@ -1,0 +1,83 @@
+[project]
+name = "openteammate"
+version = "0.1.0"
+description = "Self-hosted AI teammates that run on your own models, tools and infrastructure."
+requires-python = ">=3.11"
+license = "Apache-2.0"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.32",
+  "sqlalchemy[asyncio]>=2.0.36",
+  "alembic>=1.14",
+  "aiosqlite>=0.20",
+  "pydantic>=2.10",
+  "pydantic-settings>=2.6",
+  "httpx>=0.27",
+  "python-multipart>=0.0.18",
+  "argon2-cffi>=23.1",
+  "cryptography>=43",
+  "croniter>=5",
+  "mcp>=2.4,<3",
+  "httpx2",
+  "pypdf>=5",
+  "tzdata>=2024.2",
+  "jsonschema>=4.23",
+]
+
+[project.optional-dependencies]
+postgres = ["asyncpg>=0.30"]
+redis = ["redis>=5.2"]
+
+[project.scripts]
+openteammate = "openteammate.cli:main"
+
+[dependency-groups]
+dev = [
+  "pytest>=8.3",
+  "pytest-asyncio>=0.24",
+  "pytest-xdist>=3.6",
+  "pytest-cov>=6",
+  "ruff>=0.8",
+  "mypy>=1.13",
+  "bandit>=1.8",
+  "pip-audit>=2.7",
+  "types-croniter",
+  "types-jsonschema",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["openteammate"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "ASYNC", "S", "RUF", "SIM", "PTH"]
+ignore = ["E501", "RUF001", "RUF002", "RUF003", "RUF012", "B008", "S311", "SIM105", "ASYNC109"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S", "ASYNC", "PTH"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+plugins = ["pydantic.mypy"]
+exclude = ["migrations/versions"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning"]
+markers = [
+  "sandbox: needs bubblewrap or docker on the host",
+  "live_model: needs a real Ollama endpoint (OPENTEAMMATE_TEST_OLLAMA_URL)",
+]
+
+[tool.coverage.run]
+branch = true
+source = ["openteammate"]
