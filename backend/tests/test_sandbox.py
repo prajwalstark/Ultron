@@ -39,6 +39,8 @@ def _available(kind: str) -> bool:
 @pytest.fixture(params=["bwrap", "docker"])
 def sandbox(request: pytest.FixtureRequest, tmp_path: Path) -> Sandbox:
     if not _available(request.param):
+        if request.param == "docker" and "OPENTEAMMATE_TEST_SANDBOX_IMAGE" in os.environ:
+            pytest.fail(f"The image {IMAGE} was asked for but is missing")
         pytest.skip(f"{request.param} is not available here")
     settings = Settings(_env_file=None, data_dir=tmp_path / "data", sandbox_image=IMAGE)
     if request.param == "bwrap":

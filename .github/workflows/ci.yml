@@ -146,6 +146,14 @@ jobs:
           docker compose ps
           docker compose logs --no-log-prefix worker | grep --extended-regexp '"ERROR"|Traceback' && exit 1
           docker compose down --volumes
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: The sandbox with one container per command
+        working-directory: backend
+        env:
+          OPENTEAMMATE_TEST_SANDBOX_IMAGE: openteammate-sandbox:latest
+        run: uv run --frozen --all-extras pytest tests/test_sandbox.py -k docker
       # npm brings its own copies of packages, and even its newest version has vulnerable ones. They
       # open packages whose code npx or the sandbox runs next, so they give an attacker nothing new.
       - name: Vulnerabilities in the images
