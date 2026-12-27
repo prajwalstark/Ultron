@@ -40,6 +40,11 @@ All notable changes to this project are recorded here. The format follows
   to it, and folders that a command had made read-only were never deleted.
 - The last words of a reply that was stopped could be missing until the page was loaded again, and a
   worker that had lost its task could overwrite the finished reply.
+- On PostgreSQL, one binary character in the output of a command, a model's answer or a message made
+  saving it fail, so the task was repeated for nothing. Such characters are now replaced.
+- On PostgreSQL, a task that waits for two subtasks went on only after a pause when both ended at the
+  same moment, and stopping a task that had just finished could hide its result.
+- A malformed GitHub event caused a server error instead of a clear refusal.
 - Two requests that saved the same name at the same moment gave one of them a server error on
   PostgreSQL.
 - With reduced motion, text could keep the color of the old theme for a moment after a change.

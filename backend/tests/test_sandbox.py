@@ -140,6 +140,21 @@ async def test_what_commands_leave_behind_does_not_block_the_application(
     assert not list(services.settings.workspaces_dir.iterdir())
 
 
+@pytest.mark.skipif(not _available("bwrap"), reason="bubblewrap is not installed")
+@pytest.mark.parametrize("options", [{"sandbox": "bwrap"}])
+async def test_binary_output_of_a_command_does_not_break_the_task(api: Api, brain: Brain) -> None:
+    ada = await api.agent(toolsets=["files", "shell"], permission_level="autonomous")
+    brain.script(
+        "Ada",
+        call("run_command", command=r"printf 'a\0b\377c\n'"),
+        call("write_file", path="a.txt", content="half \ud83d"),
+        finish("Read it."),
+    )
+    done = await api.until(await api.task(ada), "completed", timeout=10)
+    assert "a\ufffdb\ufffdc" in str(brain.requests[1]["messages"][-1]["content"])
+    assert done["receipt"]["files_changed"] == ["a.txt"]
+
+
 @pytest.fixture
 async def shared() -> AsyncIterator[RunnerSandbox]:
     """The runner of the Compose setup. Its container is tested by scripts/smoke.sh."""

@@ -3,7 +3,7 @@ to the live updates it causes."""
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -31,9 +31,17 @@ class Tx:
 
     session: AsyncSession
     outbox: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
+    next_steps: list[Callable[[Tx], Awaitable[None]]] = field(default_factory=list)
 
     def live(self, user_id: str, kind: str, **data: Any) -> None:
         self.outbox.append((f"user:{user_id}", {"type": kind, **data}))
+
+    def then(self, step: Callable[[Tx], Awaitable[None]]) -> None:
+        """Run a step in a transaction of its own after this one is saved.
+
+        The step is lost when the process dies in between, so something has to repeat it later.
+        """
+        self.next_steps.append(step)
 
     def wake_workers(self) -> None:
         self.outbox.append((bus_module.WORK, {"type": "work"}))
@@ -122,3 +130,6 @@ class Services:
             yield tx
         for topic, event in tx.outbox:
             await self.bus.publish(topic, event)
+        for step in tx.next_steps:
+            async with self.tx() as later:
+                await step(later)

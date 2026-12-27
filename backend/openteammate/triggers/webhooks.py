@@ -11,6 +11,7 @@ from typing import Any, TypedDict
 
 from ..integrations.github import ci_event, issue_event, pull_event, push_event, review_event
 from ..models import Automation
+from ..text import clean_json
 
 MAX_BODY = 1_000_000
 #: Senders without a delivery id get this much protection against accidental repeats.
@@ -48,7 +49,7 @@ def authentic(headers: Mapping[str, str], body: bytes, secret: str) -> bool:
 def parse(automation: Automation, headers: Mapping[str, str], body: bytes) -> HookEvent | None:
     """The event to act on, or None when this delivery is not one the automation listens for."""
     try:
-        payload: Any = json.loads(body) if body.strip() else {}
+        payload: Any = clean_json(json.loads(body)) if body.strip() else {}
     except (ValueError, RecursionError) as exc:
         if "json" in headers.get("content-type", ""):
             raise HookError("The body is not valid JSON") from exc
@@ -58,7 +59,7 @@ def parse(automation: Automation, headers: Mapping[str, str], body: bytes) -> Ho
             raise HookError("GitHub webhooks must use the content type application/json")
         try:
             return _github(automation.config, headers.get("x-github-event", ""), payload)
-        except (KeyError, TypeError, IndexError) as exc:
+        except (KeyError, TypeError, IndexError, AttributeError) as exc:
             raise HookError("This does not look like a GitHub event") from exc
     delivery = next(
         (

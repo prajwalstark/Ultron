@@ -20,7 +20,24 @@ from sqlalchemy import event
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 
+from .text import clean
+
 MIGRATIONS = Path(__file__).parent / "migrations"
+
+
+def _clean_values(
+    _conn: Any, _cursor: Any, statement: str, values: Any, _context: Any, _many: bool
+) -> tuple[str, Any]:
+    """Nothing that a model or a command writes may make saving it fail."""
+    return statement, _cleaned(values)
+
+
+def _cleaned(value: Any) -> Any:
+    if isinstance(value, str):
+        return clean(value)
+    if isinstance(value, tuple | list):
+        return type(value)(_cleaned(v) for v in value)
+    return value
 
 
 class Database:
@@ -37,6 +54,7 @@ class Database:
         self.engine: AsyncEngine = create_async_engine(url, **kwargs)
         if self.is_sqlite:
             self._configure_sqlite()
+        event.listen(self.engine.sync_engine, "before_cursor_execute", _clean_values, retval=True)
         self._writer = self.engine.execution_options(ot_write=True)
 
     def _configure_sqlite(self) -> None:

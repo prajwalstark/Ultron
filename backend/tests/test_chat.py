@@ -176,6 +176,19 @@ async def test_a_worker_that_lost_its_task_does_not_change_the_reply(
     assert (await answer(api, talk))["content"] == "The right answer."
 
 
+async def test_characters_that_cannot_be_stored_are_replaced(api: Api, brain: Brain) -> None:
+    ada = await api.agent()
+    talk = await api("POST", "/conversations", {"agent_ids": [ada["id"]]})
+    brain.script("Ada", say("Nul \0 and half \ud83d and whole \ud83d\ude00."))
+    await send(api, talk, "What is \0?")
+    assert (await answer(api, talk))[
+        "content"
+    ] == "Nul \ufffd and half \ufffd and whole \U0001f600."
+    page = await api("GET", f"/conversations/{talk['id']}/messages")
+    assert page["messages"][0]["content"] == "What is \ufffd?"
+    assert (await api("GET", "/tasks?q=%00"))["tasks"] == []
+
+
 async def test_a_model_problem_is_explained_in_the_chat_and_can_be_continued(
     api: Api, brain: Brain
 ) -> None:

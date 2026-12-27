@@ -5,6 +5,10 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+from openteammate.models import CallStatus, Task, TaskStatus, ToolCall
+from openteammate.runtime.tasks import settle
+from openteammate.services import Services
+
 from .conftest import Api
 from .fakes import Brain, Reply, Shop, call, finish, give_tools
 
@@ -57,6 +61,40 @@ async def test_delegation_cannot_go_in_circles_or_too_deep(api: Api, brain: Brai
     listed = (await api("GET", "/tasks"))["counts"]
     assert listed["all"] == 1  # subtasks belong to their parent, not the main list
     assert all("ran out" not in str(r) for r in brain.requests)
+
+
+async def test_two_subtasks_that_end_at_the_same_moment_wake_their_parent(
+    api: Api, services: Services
+) -> None:
+    ada = await api.agent()
+    await api("PATCH", f"/agents/{ada['id']}", {"paused": True})
+    parent, *children = [(await api.task(ada, name))["id"] for name in ("Parent", "One", "Two")]
+    async with services.tx() as tx:
+        waiting = await tx.session.get_one(Task, parent)
+        waiting.status = TaskStatus.WAITING_SUBTASKS
+        tx.session.add(
+            ToolCall(
+                task_id=parent,
+                name="delegate_tasks",
+                status=CallStatus.WAITING,
+                data={"subtasks": children},
+            )
+        )
+        for child in children:
+            (await tx.session.get_one(Task, child)).parent_id = parent
+    both = asyncio.Barrier(2)
+
+    async def end(child: str) -> None:
+        async with services.tx() as tx:
+            await settle(tx, await tx.session.get_one(Task, child), TaskStatus.COMPLETED)
+            await tx.session.flush()
+            if not services.db.is_sqlite:  # which has one writer at a time
+                await both.wait()
+
+    async with asyncio.timeout(10), asyncio.TaskGroup() as group:
+        for child in children:
+            group.create_task(end(child))
+    assert (await api("GET", f"/tasks/{parent}"))["status"] == "queued"
 
 
 async def test_delegating_cannot_be_used_to_gain_permissions(

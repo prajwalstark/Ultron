@@ -197,6 +197,15 @@ async def test_oversized_and_broken_webhook_bodies_are_refused(api: Api, brain: 
     ).status_code == 413
 
 
+async def test_a_malformed_github_event_is_refused(api: Api) -> None:
+    config = {"repo": "o/r", "event": "issue_opened"}
+    row = await make(api, await api.agent(), "github", config=config)
+    headers = {"X-OpenTeammate-Token": row["hook_secret"], "X-GitHub-Event": "issues"}
+    for body in ({"repository": "o/r"}, {"repository": {"full_name": "o/r"}, "action": "opened"}):
+        reply = await api.http.post(path_of(row), json=body, headers=headers)
+        assert reply.status_code == 400, reply.text
+
+
 # --- GitHub -----------------------------------------------------------------------------------
 
 

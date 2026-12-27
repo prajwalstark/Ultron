@@ -28,7 +28,7 @@ from ..models import (
 )
 from ..runtime.chat import post_message
 from ..runtime.files import clean_filename, extract_text, path_for, store_bytes
-from ..runtime.tasks import TaskStateError, cancel, resume
+from ..runtime.tasks import TaskStateError, cancel, cancel_all, resume
 from .deps import ApiError, CurrentUser, Svc, not_found, owned
 from .schemas import AttachmentOut, CallRisk, CallStatusName, In, Ok, Out, TaskOut
 
@@ -236,10 +236,8 @@ async def delete_conversation(conversation_id: str, user: CurrentUser, services:
     """Delete a conversation with its messages, files and workspace."""
     async with services.tx() as tx:
         row = await owned(tx.session, Conversation, conversation_id, user, "This conversation")
-        for task in await tx.session.scalars(
-            select(Task).where(Task.conversation_id == row.id, Task.status.in_(ACTIVE))
-        ):
-            await cancel(tx, task, reason="The conversation was deleted.")
+        replies = select(Task).where(Task.conversation_id == row.id, Task.status.in_(ACTIVE))
+        await cancel_all(tx, replies, "The conversation was deleted.")
         ids = select(Message.id).where(Message.conversation_id == row.id)
         files = list(
             await tx.session.scalars(select(Attachment.id).where(Attachment.message_id.in_(ids)))

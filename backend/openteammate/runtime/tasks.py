@@ -8,12 +8,14 @@ pending -> queued -> running -> completed | failed | cancelled | needs_attention
 
 from __future__ import annotations
 
+import contextlib
 import re
 from collections.abc import Iterable
 from datetime import datetime, timedelta
+from functools import partial
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import Select, func, select, update
 
 from ..models import (
     CALL_DONE,
@@ -175,7 +177,9 @@ async def settle(
             f"/tasks/{task.id}",
         )
     if task.parent_id:
-        await wake_parent(tx, task.parent_id)
+        # Later, because two subtasks that end together do not see each other's result before both
+        # are saved, and then neither would wake the parent.
+        tx.then(partial(wake_parent, parent_id=task.parent_id))
     if task.kind == "task":
         from ..triggers.engine import fire_internal
 
@@ -205,7 +209,7 @@ async def _settle_chat_message(tx: Tx, task: Task, status: TaskStatus, reason: s
 
 async def wake_parent(tx: Tx, parent_id: str) -> None:
     """Queue the parent again once none of the subtasks it waits for is still open."""
-    parent = await tx.session.get(Task, parent_id)
+    parent = await tx.session.get(Task, parent_id, with_for_update=True)
     if parent is None or parent.status != TaskStatus.WAITING_SUBTASKS:
         return
     calls = await tx.session.scalars(
@@ -244,12 +248,11 @@ async def enqueue(tx: Tx, task: Task, *, delay: timedelta = timedelta(0), reason
 
 async def cancel(tx: Tx, task: Task, *, actor: str = "user", reason: str = "") -> None:
     """Stop a task and everything it delegated."""
+    await tx.session.refresh(task, with_for_update=True)  # it may have finished just now
     if task.status in SETTLED:
         raise TaskStateError("This task has already finished")
-    for child in await tx.session.scalars(
-        select(Task).where(Task.parent_id == task.id, Task.status.not_in(SETTLED))
-    ):
-        await cancel(tx, child, actor=actor, reason="The task that started this one was stopped.")
+    children = select(Task).where(Task.parent_id == task.id, Task.status.not_in(SETTLED))
+    await cancel_all(tx, children, "The task that started this one was stopped.", actor=actor)
     await tx.session.execute(
         update(Approval)
         .where(Approval.task_id == task.id, Approval.status == "pending")
@@ -262,8 +265,16 @@ async def cancel(tx: Tx, task: Task, *, actor: str = "user", reason: str = "") -
     tx.live(task.user_id, "approval", task_id=task.id)
 
 
+async def cancel_all(tx: Tx, tasks: Select[Any], reason: str, *, actor: str = "user") -> None:
+    """Stop these tasks, except those that end by themselves, or with their parent, meanwhile."""
+    for task in list(await tx.session.scalars(tasks)):
+        with contextlib.suppress(TaskStateError):
+            await cancel(tx, task, actor=actor, reason=reason)
+
+
 async def resume(tx: Tx, task: Task, message: str = "", *, actor: str = "user") -> None:
     """Continue a stopped, failed, finished or waiting task from where it left off."""
+    await tx.session.refresh(task, with_for_update=True)  # a second click must not start it twice
     if task.status == TaskStatus.PENDING:
         if not task.agent_id:
             raise TaskStateError("Assign a teammate first")

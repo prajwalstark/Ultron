@@ -9,7 +9,8 @@ from typing import Any
 import pytest
 from sqlalchemy import update
 
-from openteammate.models import Task, utcnow
+from openteammate.models import Task, TaskStatus, utcnow
+from openteammate.runtime.tasks import TaskStateError, cancel, settle
 from openteammate.services import Services
 
 from .conftest import Api
@@ -88,3 +89,23 @@ async def test_a_task_that_keeps_killing_its_worker_is_given_up(
     await lose_worker(services, task)
     failed = await api.until(task, "failed")
     assert "3 times" in failed["status_reason"]
+
+
+async def test_a_stop_that_comes_too_late_does_not_hide_the_result(
+    api: Api, services: Services
+) -> None:
+    if services.db.is_sqlite:
+        pytest.skip("SQLite has one writer at a time")
+    ada = await api.agent()
+    await api("PATCH", f"/agents/{ada['id']}", {"paused": True})
+    task_id = (await api.task(ada))["id"]
+    async with services.tx() as late:
+        seen = await late.session.get_one(Task, task_id)
+        async with services.tx() as tx:
+            await settle(
+                tx, await tx.session.get_one(Task, task_id), TaskStatus.COMPLETED, result="Done."
+            )
+        with pytest.raises(TaskStateError):
+            await cancel(late, seen)
+    done = await api("GET", f"/tasks/{task_id}")
+    assert (done["status"], done["result"]) == ("completed", "Done.")

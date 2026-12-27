@@ -97,6 +97,9 @@ These are known limits, not oversights.
 - **An approval is only as good as the look you take.** Read the values.
 - **Local MCP programs run with the rights of the application**, in its container. Only
   administrators can add them.
+- **npm brings packages with known vulnerabilities**, even in its newest version. It is in the
+  sandbox and in the optional image for MCP servers. Both run code from npm packages anyway, so this
+  gives an attacker nothing new, and CI leaves npm's own folder out of the image scan.
 - **With a network, the sandbox can send out what a task can see.** It has none by default.
 - **Commands that run at the same moment share one container.** They cannot read each other's files,
   but they can see each other's command lines, reach a test server that another one has opened, and

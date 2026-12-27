@@ -19,6 +19,7 @@ from ..mcp_client.manager import mcp_spec
 from ..memory import MAX_FILE, MemoryChanged, version_of
 from ..models import (
     ACTIVE,
+    SETTLED,
     Agent,
     Connection,
     McpServer,
@@ -32,7 +33,7 @@ from ..models import (
     User,
     utcnow,
 )
-from ..runtime.tasks import cancel
+from ..runtime.tasks import cancel_all
 from ..services import Tx
 from ..templates import BY_KEY, TEMPLATES, Color, Pattern, Template
 from ..tools.base import BUILTIN, ToolSpec
@@ -334,16 +335,8 @@ async def update_agent(
 
 
 async def _stop_all(tx: Tx, agent: Agent) -> None:
-    for task in await tx.session.scalars(
-        select(Task).where(
-            Task.agent_id == agent.id,
-            Task.status.in_((*ACTIVE, TaskStatus.PENDING, TaskStatus.NEEDS_ATTENTION)),
-        )
-    ):
-        # Stopping a parent also stops its subtasks, so this one may be done already.
-        await tx.session.refresh(task)
-        if task.status != TaskStatus.CANCELLED:
-            await cancel(tx, task, reason=f"{agent.name} was removed from the team.")
+    open_tasks = select(Task).where(Task.agent_id == agent.id, Task.status.not_in(SETTLED))
+    await cancel_all(tx, open_tasks, f"{agent.name} was removed from the team.")
 
 
 @router.delete("/agents/{agent_id}")

@@ -45,6 +45,7 @@ from ..models import (
     utcnow,
 )
 from ..services import Services, Tx
+from ..text import clean, clean_json
 from ..tools.base import ToolContext, ToolError, ToolOutput, ToolSpec, clip, fence
 from ..tools.core import subtask_report, unfinished_business
 from ..tools.toolbox import Toolbox, build_toolbox
@@ -459,9 +460,13 @@ class TaskRun:
             stream = _Stream(self)
             try:
                 async with handle.slots:
-                    return await handle.client.chat(
+                    result = await handle.client.chat(
                         self.model, messages, tools, options, stream.add
                     )
+                result.text, result.thinking = clean(result.text), clean(result.thinking)
+                for call in result.tool_calls:
+                    call.name, call.arguments = clean(call.name), clean_json(call.arguments)
+                return result
             except LLMError as exc:
                 if not exc.transient or attempt == LLM_ATTEMPTS:
                     raise
@@ -979,6 +984,7 @@ class _Stream:
         self.last_save = time.monotonic()
 
     async def add(self, kind: str, chunk: str) -> None:
+        chunk = clean(chunk)
         self.pending[kind] += chunk
         if kind == "text":
             self.text += chunk

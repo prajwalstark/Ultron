@@ -266,7 +266,7 @@ class Worker:
                     select(Task.id).where(Task.status == TaskStatus.WAITING_SUBTASKS)
                 )
             ):
-                await wake_parent(tx, parent_id)
+                tx.then(partial(wake_parent, parent_id=parent_id))
 
     async def _housekeeping(self) -> None:
         now = utcnow()
