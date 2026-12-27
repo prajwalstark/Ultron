@@ -33,7 +33,7 @@ from ..models import (
 from ..services import Services, Tx
 from ..tools.base import ToolContext, ToolError, ToolOutput
 from .deps import AdminUser, ApiError, CurrentUser, Svc, not_found, owned
-from .schemas import In, Ok, Out, RiskName
+from .schemas import CallStatusName, In, Ok, Out, RiskName
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["Integrations"])
@@ -61,7 +61,7 @@ class FieldOut(Out):
 
 
 class MethodOut(Out):
-    kind: str
+    kind: Literal["oauth2", "token", "password"]
     label: str
     guide: list[str]
     fields: list[FieldOut]
@@ -74,7 +74,7 @@ class MethodOut(Out):
 class ActionOut(Out):
     name: str
     description: str
-    risk: str
+    risk: RiskName
 
 
 class IntegrationOut(Out):
@@ -110,8 +110,8 @@ class CallOut(Out):
     task_id: str
     name: str
     summary: str
-    status: str
-    risk: str
+    status: CallStatusName
+    risk: RiskName
     created_at: datetime
     finished_at: datetime | None
     result: str
@@ -448,7 +448,7 @@ class RestToolOut(Out):
     url: str
     parameters: list[Parameter]
     header_names: list[str]
-    risk: str
+    risk: RiskName
     created_at: datetime
 
 

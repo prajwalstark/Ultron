@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <title>OpenTeammate</title>
+    <meta name="description" content="Your AI teammates, on your own infrastructure." />
+    <meta name="theme-color" content="#e8edf3" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#131c30" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icon-180.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <!-- Applies the saved appearance before the first paint. A separate file, because the content
+         security policy does not allow inline scripts. -->
+    <script src="/theme.js"></script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

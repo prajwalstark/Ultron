@@ -30,7 +30,7 @@ from ..runtime.chat import post_message
 from ..runtime.files import clean_filename, extract_text, path_for, store_bytes
 from ..runtime.tasks import TaskStateError, cancel, resume
 from .deps import ApiError, CurrentUser, Svc, not_found, owned
-from .schemas import AttachmentOut, In, Ok, Out, TaskOut
+from .schemas import AttachmentOut, CallRisk, CallStatusName, In, Ok, Out, TaskOut
 
 router = APIRouter(prefix="/api", tags=["Chat"])
 
@@ -69,8 +69,8 @@ class StepOut(Out):
     id: str
     name: str
     summary: str
-    status: str
-    risk: str
+    status: CallStatusName
+    risk: CallRisk
 
 
 class MessageOut(Out):
@@ -80,7 +80,7 @@ class MessageOut(Out):
     agent_id: str | None
     task_id: str | None
     content: str
-    status: str
+    status: Literal["queued", "working", "waiting", "complete", "stopped", "failed"]
     created_at: datetime
     attachments: list[AttachmentOut] = []
     task: TaskOut | None = None

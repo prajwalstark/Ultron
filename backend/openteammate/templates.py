@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from typing import TypedDict
+from typing import Literal, TypedDict
+
+Color = Literal["indigo", "sky", "teal", "green", "violet", "rose", "orange", "slate"]
+Pattern = Literal["halves", "stripes", "cross", "disc", "diamond", "saltire", "corner", "pennant"]
 
 
 class Template(TypedDict):
@@ -12,7 +15,8 @@ class Template(TypedDict):
     description: str
     instructions: str
     soul: str
-    color: str
+    color: Color
+    symbol: Pattern
     toolsets: list[str]
     can_delegate: bool
     temperature: float
@@ -40,6 +44,7 @@ TEMPLATES: list[Template] = [
         ),
         soul="Precise and calm. States facts, admits uncertainty, and keeps explanations short.",
         color="indigo",
+        symbol="cross",
         toolsets=["files", "shell", "git", "web"],
         can_delegate=False,
         temperature=0.1,
@@ -64,6 +69,7 @@ TEMPLATES: list[Template] = [
         ),
         soul="Curious and sceptical. Separates what is known from what is guessed.",
         color="teal",
+        symbol="disc",
         toolsets=["web", "files"],
         can_delegate=False,
         temperature=0.3,
@@ -85,7 +91,8 @@ TEMPLATES: list[Template] = [
             "- Never invent facts, dates or promises. Leave a clear [placeholder] for the user instead."
         ),
         soul="Tactful and brief. Sounds like a thoughtful person, not a form letter.",
-        color="amber",
+        color="green",
+        symbol="saltire",
         toolsets=["tasks"],
         can_delegate=False,
         temperature=0.4,
@@ -109,6 +116,7 @@ TEMPLATES: list[Template] = [
         ),
         soul="Organised and direct. Makes trade-offs visible and never hides bad news.",
         color="violet",
+        symbol="corner",
         toolsets=["tasks", "files"],
         can_delegate=True,
         temperature=0.3,
@@ -134,6 +142,7 @@ TEMPLATES: list[Template] = [
         ),
         soul="Warm, patient and plain-spoken. Apologises once, then solves the problem.",
         color="rose",
+        symbol="diamond",
         toolsets=["web", "tasks"],
         can_delegate=False,
         temperature=0.3,
@@ -155,6 +164,7 @@ TEMPLATES: list[Template] = [
         ),
         soul="Lively but honest. Prefers one sharp idea to five vague ones.",
         color="orange",
+        symbol="pennant",
         toolsets=["web", "files", "tasks"],
         can_delegate=False,
         temperature=0.7,
@@ -176,6 +186,7 @@ TEMPLATES: list[Template] = [
         ),
         soul="Attentive and discreet. Anticipates the next question without being pushy.",
         color="sky",
+        symbol="stripes",
         toolsets=["web", "tasks"],
         can_delegate=False,
         temperature=0.4,

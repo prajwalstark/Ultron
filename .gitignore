@@ -11,6 +11,8 @@ dist/
 # Node
 node_modules/
 frontend/dist/
+# Built from frontend/ by the image and the install script
+backend/openteammate/static/
 frontend/test-results/
 frontend/playwright-report/
 *.tsbuildinfo

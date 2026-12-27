@@ -17,6 +17,8 @@ All notable changes to this project are recorded here. The format follows
 - Live updates over a WebSocket, with optional Redis when workers run separately.
 - `openteammate` command line: serve, worker, migrate, backup, restore, key rotation, password reset.
 - Browsing and downloading the files a task produced.
+- Web interface, in progress: sign-in and setup, overview, tasks, approvals and activity, with live
+  updates, light and dark themes and phone layouts. Its types are generated from the API document.
 - Test suite that drives the real runtime against scripted model servers, on SQLite and PostgreSQL.
 
 ### Fixed

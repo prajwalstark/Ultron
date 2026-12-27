@@ -44,7 +44,7 @@ class ProviderIn(In):
 class ProviderOut(Out):
     id: str
     name: str
-    kind: str
+    kind: Kind
     base_url: str
     has_key: bool
     default_model: str

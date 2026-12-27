@@ -10,6 +10,30 @@ from pydantic import BaseModel, ConfigDict, StringConstraints
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 Level = Literal["read_only", "assisted", "autonomous"]
 RiskName = Literal["internal", "read", "workspace", "write", "send", "destructive"]
+TaskStatusName = Literal[
+    "pending",
+    "queued",
+    "running",
+    "waiting_subtasks",
+    "waiting_approval",
+    "needs_attention",
+    "completed",
+    "failed",
+    "cancelled",
+]
+#: Empty until the call has been matched to a tool, and for tools that do not exist.
+CallRisk = RiskName | Literal[""]
+CallStatusName = Literal[
+    "requested",
+    "awaiting_approval",
+    "running",
+    "waiting",
+    "succeeded",
+    "failed",
+    "denied",
+    "rejected",
+    "interrupted",
+]
 
 
 class In(BaseModel):
@@ -39,8 +63,8 @@ class ToolCallOut(Out):
     id: str
     name: str
     source: str
-    risk: str
-    status: str
+    risk: CallRisk
+    status: CallStatusName
     summary: str
     arguments: dict[str, Any]
     result: str
@@ -49,14 +73,19 @@ class ToolCallOut(Out):
     finished_at: datetime | None
 
 
+class PlanStepOut(BaseModel):
+    title: str
+    status: Literal["pending", "in_progress", "done", "skipped"] = "pending"
+
+
 class TaskOut(Out):
     id: str
     kind: str
     title: str
-    status: str
+    status: TaskStatusName
     status_reason: str
     progress: int
-    plan: list[Any]
+    plan: list[PlanStepOut]
     agent_id: str | None
     parent_id: str | None
     conversation_id: str | None
@@ -81,12 +110,12 @@ class ApprovalOut(Out):
     agent_id: str | None
     tool: str
     summary: str
-    risk: str
+    risk: RiskName
     reason: str
     arguments: dict[str, Any]
     parameters: dict[str, Any]
     edited: bool
-    status: str
+    status: Literal["pending", "approved", "rejected", "withdrawn"]
     note: str
     created_at: datetime
     decided_at: datetime | None

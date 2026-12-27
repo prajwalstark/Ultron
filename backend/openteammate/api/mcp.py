@@ -38,7 +38,7 @@ class McpToolOut(Out):
     description: str
     input_schema: dict[str, Any]
     annotations: dict[str, Any]
-    risk: str
+    risk: RiskName
     changed: bool
     missing: bool
 
@@ -46,7 +46,7 @@ class McpToolOut(Out):
 class ServerOut(Out):
     id: str
     name: str
-    transport: str
+    transport: Literal["stdio", "http", "sse"]
     command: str
     args: list[str]
     url: str

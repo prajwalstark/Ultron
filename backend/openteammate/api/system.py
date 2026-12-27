@@ -14,6 +14,7 @@ from sqlalchemy import func, select, text, update
 
 from .. import __version__
 from ..integrations.oauth import redirect_uri
+from ..integrations.registry import PROVIDERS
 from ..llm.registry import usable_providers
 from ..models import (
     ACTIVE,
@@ -42,6 +43,8 @@ router = APIRouter(prefix="/api")
 class ConnectedApp(Out):
     id: str
     provider: str
+    #: What people call the app, e.g. "Google Calendar".
+    name: str
     account: str
     status: str
 
@@ -227,7 +230,16 @@ async def overview(user: CurrentUser, services: Svc) -> Overview:
             failed_week=finished.get(TaskStatus.FAILED, 0),
             events=[EventOut.model_validate(e) for e in events],
             upcoming=[present(services, a) for a in upcoming],
-            apps=[ConnectedApp.model_validate(a) for a in apps],
+            apps=[
+                ConnectedApp(
+                    id=a.id,
+                    provider=a.provider,
+                    name=PROVIDERS[a.provider].name,
+                    account=a.account,
+                    status=a.status,
+                )
+                for a in apps
+            ],
             mcp_servers=servers or 0,
             setup=SetupStatus(
                 has_model=provider is not None and bool(provider.default_model),

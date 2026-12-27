@@ -34,11 +34,11 @@ from ..models import (
 )
 from ..runtime.tasks import cancel
 from ..services import Tx
-from ..templates import BY_KEY, TEMPLATES, Template
+from ..templates import BY_KEY, TEMPLATES, Color, Pattern, Template
 from ..tools.base import BUILTIN, ToolSpec
 from ..tools.toolbox import TOOLSETS
 from .deps import ApiError, CurrentUser, Svc, not_found, owned
-from .schemas import In, Level, Name, Ok, Out
+from .schemas import In, Level, Name, Ok, Out, RiskName
 
 router = APIRouter(prefix="/api", tags=["Teammates"])
 
@@ -46,9 +46,10 @@ Toolset = Literal["files", "shell", "git", "web", "tasks"]
 
 
 class Avatar(In):
-    color: str = Field(default="indigo", max_length=20, pattern=r"^[a-z]+$")
-    #: One emoji or up to two letters. Empty means the initial of the name.
-    symbol: str = Field(default="", max_length=8)
+    """A small signal flag: a pattern in one color."""
+
+    color: Color = "indigo"
+    symbol: Pattern = "halves"
 
 
 class GrantIn(In):
@@ -107,14 +108,14 @@ class AgentOut(Out):
     role: str
     description: str
     instructions: str
-    avatar: dict[str, Any]
+    avatar: Avatar
     template: str
     provider_id: str | None
     model: str
     temperature: float
     context_tokens: int
     thinking: bool
-    permission_level: str
+    permission_level: Level
     toolsets: list[str]
     can_delegate: bool
     max_steps: int
@@ -123,8 +124,8 @@ class AgentOut(Out):
     paused: bool
     archived_at: datetime | None
     created_at: datetime
-    #: paused, working, waiting (for you) or idle.
-    status: str = "idle"
+    #: "waiting" means waiting for you.
+    status: Literal["paused", "working", "waiting", "idle"] = "idle"
     current_task: str = ""
     completed_tasks: int = 0
     failed_tasks: int = 0
@@ -141,7 +142,7 @@ class ToolOut(Out):
     #: The name used in grants.
     tool: str
     description: str
-    risk: str
+    risk: RiskName
     #: Set when the tool cannot be used at the moment, with the reason.
     unavailable: str = ""
 

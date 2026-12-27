@@ -105,7 +105,7 @@ class AutomationPatch(In):
 class AutomationOut(Out):
     id: str
     name: str
-    kind: str
+    kind: Kind
     config: dict[str, Any]
     prompt: str
     agent_id: str | None
