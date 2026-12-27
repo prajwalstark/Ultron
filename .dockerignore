@@ -1,0 +1,19 @@
+# Only what the images need goes to the build: no history, no local data, no secrets.
+*
+!backend/openteammate
+!backend/pyproject.toml
+!backend/uv.lock
+!deploy/uv.txt
+!frontend/public
+!frontend/src
+!frontend/index.html
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/tsconfig.json
+!frontend/vite.config.ts
+!LICENSE
+backend/openteammate/static
+**/__pycache__
+**/*.pyc
+**/.env*
+**/.DS_Store

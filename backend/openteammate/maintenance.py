@@ -8,7 +8,7 @@ import logging
 import os
 import shutil
 import sqlite3
-import subprocess  # nosec B404 - runs pg_dump and pg_restore with fixed arguments
+import subprocess  # nosec B404
 import tarfile
 import tempfile
 from datetime import UTC, datetime

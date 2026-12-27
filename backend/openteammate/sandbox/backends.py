@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import shutil
 import tempfile
 import uuid
 from pathlib import Path
-
-import httpx
+from typing import Any
 
 from ..config import Settings
 from .base import ExecResult, Sandbox, SandboxUnavailableError, run_process
@@ -69,10 +69,10 @@ class BubblewrapSandbox:
             args += ["--ro-bind-try", f"/etc/{name}", f"/etc/{name}"]
         for path in self._extra:
             args += ["--ro-bind", path, path]
-        args += ["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]  # noqa: S108  # nosec B108 - private to the sandbox
+        args += ["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]  # noqa: S108 - inside the sandbox  # nosec B108
         args += ["--bind", str(workspace), "/workspace", "--chdir", "/workspace", "--clearenv"]
         path_env = ":".join([*(p for p in self._extra if p.endswith("/bin")), BASE_PATH])
-        env = {"PATH": path_env, "HOME": "/tmp", "LANG": "C.UTF-8", "CI": "true", **GIT_ENV}  # noqa: S108  # nosec B108 - private to the sandbox
+        env = {"PATH": path_env, "HOME": "/tmp", "LANG": "C.UTF-8", "CI": "true", **GIT_ENV}  # noqa: S108 - inside the sandbox  # nosec B108
         for key, value in env.items():
             args += ["--setenv", key, value]
         # CPU seconds, file size (1 GB) and process count bound a runaway command.
@@ -111,10 +111,10 @@ class DockerSandbox:
             "--network",
             "bridge" if s.sandbox_network else "none",
         ]
-        args += ["--read-only", "--tmpfs", "/tmp:rw,exec,size=512m"]  # noqa: S108  # nosec B108 - private to the sandbox
+        args += ["--read-only", "--tmpfs", "/tmp:rw,exec,size=512m"]  # noqa: S108 - inside the sandbox  # nosec B108
         args += ["--user", f"{os.getuid()}:{os.getgid()}"]
         args += ["--mount", f"type=bind,src={workspace},dst=/workspace", "--workdir", "/workspace"]
-        for key, value in {"HOME": "/tmp", "CI": "true", **GIT_ENV}.items():  # noqa: S108  # nosec B108 - private to the sandbox
+        for key, value in {"HOME": "/tmp", "CI": "true", **GIT_ENV}.items():  # noqa: S108 - inside the sandbox  # nosec B108
             args += ["--env", f"{key}={value}"]
         return [*args, "--entrypoint", "/bin/bash", s.sandbox_image, "-c", command]
 
@@ -139,7 +139,7 @@ class DockerSandbox:
         if image.exit_code != 0:
             return (
                 f"the image {self._settings.sandbox_image} is missing or Docker is not running; "
-                "build it with `docker build -t openteammate-sandbox deploy/sandbox`"
+                "build it with `docker build -t openteammate-sandbox -f deploy/sandbox/Dockerfile .`"
             )
         return await _smoke_test(self)
 
@@ -148,40 +148,54 @@ class RunnerSandbox:
     """The Docker Compose setup: a separate container that holds only the workspaces."""
 
     name = "runner"
-    description = (
-        "A separate container with no network, no credentials and no access to the database. "
-        "It can see only task workspaces."
-    )
 
     def __init__(self, settings: Settings) -> None:
-        self._url = settings.sandbox_runner_url
-        self._token = settings.sandbox_runner_token
+        self._socket = settings.sandbox_runner_socket
         self._root = settings.workspaces_dir
+        self._network = False
+
+    @property
+    def description(self) -> str:
+        network = "It can reach the network." if self._network else "It has no network."
+        return (
+            "A separate container without credentials or access to the database. Every command "
+            f"runs as a user of its own and sees only its task. {network}"
+        )
+
+    async def _ask(self, line: bytes, timeout: int) -> dict[str, Any]:
+        try:
+            async with asyncio.timeout(timeout):
+                reader, writer = await asyncio.open_unix_connection(self._socket, limit=2**20)
+                try:
+                    writer.write(line + b"\n")
+                    await writer.drain()
+                    answer = await reader.readline()
+                finally:
+                    writer.close()  # the runner stops the command when it is still going
+            data: dict[str, Any] = json.loads(answer)
+        except (OSError, TimeoutError, ValueError) as exc:
+            detail = str(exc) or type(exc).__name__
+            raise SandboxUnavailableError(f"The sandbox did not respond: {detail}") from exc
+        if "error" in data:
+            raise SandboxUnavailableError(f"The sandbox refused the command: {data['error']}")
+        self._network = bool(data.pop("network"))
+        return data
 
     async def run(self, workspace: Path, command: str, *, timeout: int) -> ExecResult:
-        relative = workspace.relative_to(self._root)
-        try:
-            async with httpx.AsyncClient(timeout=timeout + 15, trust_env=False) as client:
-                response = await client.post(
-                    f"{self._url}/run",
-                    json={"workspace": str(relative), "command": command, "timeout": timeout},
-                    headers={"Authorization": f"Bearer {self._token}"},
-                )
-                response.raise_for_status()
-        except httpx.HTTPError as exc:
-            raise SandboxUnavailableError(f"The sandbox runner did not respond: {exc}") from exc
-        data = response.json()
-        return ExecResult(data["exit_code"], data["output"], data["timed_out"], data["seconds"])
+        job = {
+            "workspace": str(workspace.relative_to(self._root)),
+            "command": command,
+            "timeout": timeout,
+            "env": GIT_ENV,
+        }
+        # Longer than the command may take, because it can wait for a free place first.
+        return ExecResult(**await self._ask(json.dumps(job).encode(), timeout * 2 + 60))
 
     async def check(self) -> str | None:
         try:
-            async with httpx.AsyncClient(timeout=10, trust_env=False) as client:
-                response = await client.get(
-                    f"{self._url}/health", headers={"Authorization": f"Bearer {self._token}"}
-                )
-                response.raise_for_status()
-        except httpx.HTTPError as exc:
-            return f"the runner at {self._url} did not respond ({type(exc).__name__})"
+            await self._ask(b"hello", 10)
+        except SandboxUnavailableError as exc:
+            return str(exc)
         return None
 
 
@@ -206,7 +220,9 @@ async def create_sandbox(settings: Settings) -> Sandbox:
     if settings.sandbox == "none":
         return DisabledSandbox("Running commands is switched off (OPENTEAMMATE_SANDBOX=none).")
     candidates: list[Sandbox] = []
-    if settings.sandbox == "runner" or (settings.sandbox == "auto" and settings.sandbox_runner_url):
+    if settings.sandbox == "runner" or (
+        settings.sandbox == "auto" and settings.sandbox_runner_socket
+    ):
         candidates.append(RunnerSandbox(settings))
     if settings.sandbox in ("bwrap", "auto"):
         candidates.append(BubblewrapSandbox(settings))

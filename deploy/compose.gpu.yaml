@@ -1,0 +1,10 @@
+# Gives Ollama the NVIDIA graphics cards of this machine. See docs/models.md.
+services:
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

@@ -1,0 +1,138 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+  schedule:
+    - cron: "23 4 * * 1" # new vulnerabilities in what we already ship
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_VERSION: "0.11.32"
+  NODE_VERSION: "24"
+
+jobs:
+  backend:
+    name: Backend on ${{ matrix.database }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [SQLite, PostgreSQL]
+    services:
+      postgres:
+        # The version of the runner's pg_dump. The installation test covers the one we ship.
+        image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -h 127.0.0.1" --health-interval 2s --health-retries 30
+      redis:
+        image: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Install bubblewrap and let it create namespaces
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends bubblewrap postgresql-client-16
+          sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
+      - run: scripts/check.sh backend
+        if: matrix.database == 'SQLite'
+      - name: Tests
+        working-directory: backend
+        env:
+          OPENTEAMMATE_TEST_DATABASE_URL: ${{ matrix.database == 'PostgreSQL' && 'postgresql://postgres:test@localhost:5432/postgres' || '' }}
+          OPENTEAMMATE_TEST_REDIS_URL: ${{ matrix.database == 'PostgreSQL' && 'redis://localhost:6379/0' || '' }}
+        run: uv run --frozen --all-extras pytest -n auto
+
+  frontend:
+    name: Web interface
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: npm --prefix frontend ci --ignore-scripts
+      - run: scripts/check.sh frontend
+      - run: npm --prefix frontend run build
+      - name: Browser tests
+        working-directory: frontend
+        run: |
+          (cd ../backend && uv sync --frozen --all-extras)
+          npx playwright install --with-deps chromium
+          npm run e2e -- --trace off
+
+  repo:
+    name: Scripts, images, docs and secrets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # secrets can hide in the history
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: scripts/check.sh repo
+
+  audit:
+    name: Known vulnerabilities
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: npm --prefix frontend ci --ignore-scripts
+      - run: scripts/check.sh audit
+
+  compose:
+    name: Installation with Docker Compose
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      TRIVY: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install, use, back up and restore
+        run: python3 scripts/smoke.py
+      - name: Vulnerabilities in the images
+        run: |
+          for image in openteammate:app openteammate-sandbox:latest; do
+            docker run --rm --volume /var/run/docker.sock:/var/run/docker.sock "$TRIVY" \
+              image --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$image"
+          done

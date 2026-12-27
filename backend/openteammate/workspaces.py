@@ -268,8 +268,10 @@ class WorkspaceManager:
 def resolve_inside(root: Path, name: str, *, write: bool = False) -> Path:
     """Map a path from the model to a real path inside ``root``, following symlinks first."""
     name = name.strip().strip("\"'") or "."
-    if name == "/workspace" or name.startswith("/workspace/"):
-        name = name[len("/workspace") :].lstrip("/") or "."
+    # What `pwd` prints, which depends on the sandbox.
+    for top in ("/workspace", str(root)):
+        if name == top or name.startswith(top + "/"):
+            name = name[len(top) :].lstrip("/") or "."
     if name.startswith("/") or "\x00" in name:
         raise WorkspaceError("Use a path relative to the workspace")
     base = root.resolve()

@@ -29,8 +29,11 @@ class ExecResult:
 
 class Sandbox(Protocol):
     name: str
-    #: What this backend does and does not enforce, shown in Settings.
-    description: str
+
+    @property
+    def description(self) -> str:
+        """What this backend does and does not enforce, shown in Settings."""
+        ...
 
     async def run(self, workspace: Path, command: str, *, timeout: int) -> ExecResult: ...
 
@@ -64,9 +67,17 @@ class _Collector:
 
 
 async def run_process(
-    argv: list[str], *, timeout: int, cwd: Path | None = None, env: dict[str, str] | None = None
+    argv: list[str],
+    *,
+    timeout: int,
+    cwd: Path | None = None,
+    env: dict[str, str] | None = None,
+    user: int | None = None,
 ) -> ExecResult:
-    """Run ``argv`` (no shell) in its own process group and collect bounded output."""
+    """Run ``argv`` (no shell) in its own process group and collect bounded output.
+
+    With ``user``, it runs as that user and a group of the same number, in no other group.
+    """
     started = time.monotonic()
     process = await asyncio.create_subprocess_exec(
         *argv,
@@ -76,6 +87,9 @@ async def run_process(
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT,
         start_new_session=True,
+        user=user,
+        group=user,
+        extra_groups=None if user is None else [],
     )
     collected = _Collector()
 

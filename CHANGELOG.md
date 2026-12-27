@@ -10,7 +10,8 @@ All notable changes to this project are recorded here. The format follows
 
 - Durable agent runtime: resumable runs, leases, retries, approvals, delegation and crash recovery.
 - Model adapters for Ollama and any OpenAI-compatible server.
-- Sandboxed command execution with bubblewrap, Docker or a separate runner.
+- Sandboxed command execution with bubblewrap, Docker, or a separate container without a network, in
+  which every command runs as a user of its own.
 - Thirteen native integrations, custom REST tools and an MCP client.
 - Schedules, email and GitHub polling, and internal triggers.
 - HTTP API with sessions, API tokens, rate limits, problem details and an OpenAPI document.
@@ -24,6 +25,14 @@ All notable changes to this project are recorded here. The format follows
 - Browser tests that run the real server with a scripted model, and unit tests for the interface.
 - Memory files carry a version, so an edit cannot overwrite a note that a teammate added meanwhile.
 - Test suite that drives the real runtime against scripted model servers, on SQLite and PostgreSQL.
+- Installation with one command: Docker images for the application and the sandbox, a Compose file
+  with Ollama, web search and more workers as options, and `install.sh`, which can be run again to
+  update.
+- Documentation: installation, models, integrations, MCP servers, automations, running it, security,
+  the API, architecture and the decisions behind it. The page about integrations is generated.
+- CI: lint, types, tests on both databases, browser tests, secret and dependency scans, checks of
+  links and diagrams, and an installation from nothing that attacks the sandbox and restores a backup.
+- License: Apache 2.0.
 
 ### Fixed
 

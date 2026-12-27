@@ -51,8 +51,8 @@ class Settings(BaseSettings):
     # Sandbox
     sandbox: Literal["auto", "bwrap", "docker", "runner", "none"] = "auto"
     sandbox_image: str = "openteammate-sandbox:latest"
-    sandbox_runner_url: str = ""
-    sandbox_runner_token: str = ""
+    #: Socket of the sandbox container in the Docker Compose setup.
+    sandbox_runner_socket: str = ""
     sandbox_network: bool = False
     sandbox_timeout_seconds: int = Field(default=300, ge=1, le=3600)
     sandbox_memory_mb: int = Field(default=2048, ge=128)
@@ -62,7 +62,7 @@ class Settings(BaseSettings):
     # Tools
     searxng_url: str = ""
 
-    @field_validator("public_url", "ollama_url", "searxng_url", "sandbox_runner_url")
+    @field_validator("public_url", "ollama_url", "searxng_url")
     @classmethod
     def _strip_slash(cls, value: str) -> str:
         return value.rstrip("/")
@@ -77,11 +77,8 @@ class Settings(BaseSettings):
         parts = urlsplit(self.public_url)
         if parts.scheme not in ("http", "https") or not parts.netloc:
             raise ValueError("OPENTEAMMATE_PUBLIC_URL must be an absolute http(s) URL")
-        if self.sandbox == "runner" and not (self.sandbox_runner_url and self.sandbox_runner_token):
-            raise ValueError(
-                "OPENTEAMMATE_SANDBOX=runner needs OPENTEAMMATE_SANDBOX_RUNNER_URL and "
-                "OPENTEAMMATE_SANDBOX_RUNNER_TOKEN"
-            )
+        if self.sandbox == "runner" and not self.sandbox_runner_socket:
+            raise ValueError("OPENTEAMMATE_SANDBOX=runner needs OPENTEAMMATE_SANDBOX_RUNNER_SOCKET")
         return self
 
     @property

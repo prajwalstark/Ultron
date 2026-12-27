@@ -1,0 +1,10 @@
+[extend]
+useDefault = true
+
+# A made-up key in the test that shows such keys are removed from logs.
+[[allowlists]]
+description = "Synthetic key in the redaction test"
+condition = "AND"
+paths = ['''^(/repo/)?backend/(tests/test_units\.py|\.pytest_cache/.*)$''']
+regexTarget = "line"
+regexes = ['''AKIA[0-9A-Z]{16}''']

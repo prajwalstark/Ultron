@@ -1,0 +1,148 @@
+# OpenTeammate with everything it needs. Run ./install.sh, which writes .env and starts it.
+name: openteammate
+
+x-app: &app
+  build:
+    context: .
+    target: ${OPENTEAMMATE_IMAGE:-app}
+  image: openteammate:${OPENTEAMMATE_IMAGE:-app}
+  restart: unless-stopped
+  env_file: ${OPENTEAMMATE_ENV_FILE:-.env}
+  environment: &app-env
+    OPENTEAMMATE_HOST: 0.0.0.0
+    OPENTEAMMATE_PORT: 8700
+    OPENTEAMMATE_DATA_DIR: /data
+    OPENTEAMMATE_PUBLIC_URL: ${OPENTEAMMATE_PUBLIC_URL:-http://localhost:${OPENTEAMMATE_PORT:-8700}}
+    OPENTEAMMATE_DATABASE_URL: postgresql://openteammate:${OPENTEAMMATE_DB_PASSWORD:?run ./install.sh first}@db/openteammate
+    OPENTEAMMATE_OLLAMA_URL: ${OPENTEAMMATE_OLLAMA_URL:-http://ollama:11434}
+    OPENTEAMMATE_SANDBOX: runner
+    OPENTEAMMATE_SANDBOX_RUNNER_SOCKET: /run/openteammate/runner.sock
+  volumes:
+    - data:/data
+    - workspaces:/data/workspaces
+    - sandbox:/run/openteammate
+  networks: [front, back]
+  extra_hosts:
+    - host.docker.internal:host-gateway
+  read_only: true
+  tmpfs:
+    - /tmp:mode=1777
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  logging: &logging
+    driver: json-file
+    options: { max-size: 10m, max-file: "5" }
+
+services:
+  app:
+    <<: *app
+    ports:
+      - ${OPENTEAMMATE_BIND:-127.0.0.1}:${OPENTEAMMATE_PORT:-8700}:8700
+    depends_on:
+      db: { condition: service_healthy }
+      sandbox: { condition: service_healthy }
+
+  # Commands of teammates run here. It has no network, no credentials and sees only workspaces.
+  sandbox:
+    build:
+      context: .
+      dockerfile: deploy/sandbox/Dockerfile
+    image: openteammate-sandbox:latest
+    restart: unless-stopped
+    network_mode: ${OPENTEAMMATE_SANDBOX_NETWORK_MODE:-none}
+    volumes:
+      - workspaces:/data/workspaces
+      - sandbox:/run/openteammate
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,exec,size=1g
+      - /var/tmp:mode=1777,exec,size=256m
+    cap_drop: [ALL]
+    # To run every command as a user of its own, and to hand workspaces over to it.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID]
+    security_opt: [no-new-privileges:true]
+    mem_limit: ${OPENTEAMMATE_SANDBOX_MEMORY:-2g}
+    cpus: ${OPENTEAMMATE_SANDBOX_CPUS:-2}
+    pids_limit: 4096
+    logging: *logging
+
+  db:
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: openteammate
+      POSTGRES_DB: openteammate
+      POSTGRES_PASSWORD: ${OPENTEAMMATE_DB_PASSWORD:?run ./install.sh first}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    networks: [back]
+    healthcheck:
+      test: [CMD, pg_isready, -U, openteammate, -h, 127.0.0.1]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      start_interval: 1s
+    security_opt: [no-new-privileges:true]
+    logging: *logging
+
+  # Runs local models. Switch it on with the profile "ollama".
+  ollama:
+    image: ollama/ollama:latest@sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5
+    profiles: [ollama]
+    restart: unless-stopped
+    volumes:
+      - ollama:/root/.ollama
+    networks: [front]
+    security_opt: [no-new-privileges:true]
+    logging: *logging
+
+  # Web search without an account. Switch it on with the profile "search".
+  search:
+    image: searxng/searxng:latest@sha256:65fbc80818551d6709ec3e231a4c33fa10fa51102be750fae1cffa0f5d29103b
+    profiles: [search]
+    restart: unless-stopped
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:-}
+    volumes:
+      - ./deploy/searxng/settings.yml:/etc/searxng/settings.yml:ro
+    networks: [front]
+    security_opt: [no-new-privileges:true]
+    logging: *logging
+
+  # More workers for busy installations. Switch them on with the profile "workers".
+  worker:
+    <<: *app
+    profiles: [workers]
+    command: [worker]
+    healthcheck: { disable: true }
+    depends_on:
+      app: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  redis:
+    image: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+    profiles: [workers]
+    restart: unless-stopped
+    command: [redis-server, --save, "", --appendonly, "no"]
+    networks: [back]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 10s
+      start_period: 20s
+      start_interval: 1s
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    logging: *logging
+
+networks:
+  front:
+  # The database and Redis have no way out.
+  back:
+    internal: true
+
+volumes:
+  data:
+  workspaces:
+  sandbox:
+  postgres:
+  ollama:

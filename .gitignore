@@ -21,6 +21,7 @@ frontend/playwright-report/
 .env.*
 !.env.example
 /data/
+.data/
 *.db
 *.db-wal
 *.db-shm

@@ -96,7 +96,7 @@ def _docx(data: bytes) -> str:
         # A DTD is never valid here and is how entity-expansion attacks start.
         if len(xml) > MAX_DOCX_XML or b"<!DOCTYPE" in xml[:2000]:
             return ""
-        root = ElementTree.fromstring(xml)  # noqa: S314  # nosec B314 - capped, no DTD
+        root = ElementTree.fromstring(xml)  # noqa: S314 - capped, no DTD  # nosec B314
     except (KeyError, zipfile.BadZipFile, ElementTree.ParseError, RuntimeError, OSError):
         return ""
     paragraphs = (
