@@ -19,7 +19,7 @@ import httpx
 USER_AGENT = "OpenTeammate/0.1 (self-hosted)"
 
 
-class BlockedAddressError(Exception):
+class BlockedAddressError(httpx.ConnectError):
     """The URL points somewhere agents may not go."""
 
 

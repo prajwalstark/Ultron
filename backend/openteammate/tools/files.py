@@ -298,12 +298,12 @@ async def git_push(ctx: ToolContext, args: NoArgs) -> ToolOutput:
 
     if not ctx.task.project_id or not ctx.task.branch:
         raise ToolError("This task is not attached to a project with a repository")
-    async with ctx.services.db.read() as session:
-        project = await session.get(Project, ctx.task.project_id)
-        repo = await repo_for(ctx.services, session, project) if project else None
-    if repo is None:
-        raise ToolError("The project has no repository")
     try:
+        async with ctx.services.db.read() as session:
+            project = await session.get(Project, ctx.task.project_id)
+            repo = await repo_for(ctx.services, session, project) if project else None
+        if repo is None:
+            raise ToolError("The project has no repository")
         commit = await ctx.services.workspaces.push(await ctx.workspace(), repo, ctx.task.branch)
     except (WorkspaceError, SandboxUnavailableError) as exc:
         raise ToolError(str(exc)) from exc

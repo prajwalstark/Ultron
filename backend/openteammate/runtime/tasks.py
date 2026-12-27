@@ -264,9 +264,10 @@ async def cancel(tx: Tx, task: Task, *, actor: str = "user", reason: str = "") -
 
 async def resume(tx: Tx, task: Task, message: str = "", *, actor: str = "user") -> None:
     """Continue a stopped, failed, finished or waiting task from where it left off."""
-    if task.status == TaskStatus.PENDING and not message:
+    if task.status == TaskStatus.PENDING:
         if not task.agent_id:
             raise TaskStateError("Assign a teammate first")
+        task.pending_note = message
         await enqueue(tx, task)
         return
     if task.status not in (*SETTLED, TaskStatus.NEEDS_ATTENTION):

@@ -16,7 +16,16 @@ from typing import Any
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 
-from ..models import Agent, Automation, Connection, Task, TaskStatus, TriggerEvent, utcnow
+from ..models import (
+    ACTIVE_USERS,
+    Agent,
+    Automation,
+    Connection,
+    Task,
+    TaskStatus,
+    TriggerEvent,
+    utcnow,
+)
 from ..services import Services, Tx
 from ..tools.base import clip, fence
 from .schedule import ScheduleError, next_run
@@ -107,6 +116,7 @@ async def run_due(services: Services) -> int:
                 .where(
                     Automation.enabled.is_(True),
                     Automation.kind == "schedule",
+                    Automation.user_id.in_(ACTIVE_USERS),
                     Automation.next_run_at <= utcnow(),
                 )
                 .order_by(Automation.next_run_at)
@@ -196,6 +206,7 @@ async def poll_sources(services: Services) -> None:
             select(Automation).where(
                 Automation.enabled.is_(True),
                 Automation.kind.in_(("email", "github")),
+                Automation.user_id.in_(ACTIVE_USERS),
                 Automation.next_run_at <= now,
             )
         )

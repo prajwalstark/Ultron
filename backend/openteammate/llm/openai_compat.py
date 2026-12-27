@@ -25,10 +25,18 @@ from .base import (
 
 
 class OpenAICompatibleClient:
-    def __init__(self, base_url: str, api_key: str = "", timeout: float = 600) -> None:
+    def __init__(
+        self,
+        base_url: str,
+        api_key: str = "",
+        timeout: float = 600,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
         self.base_url = base_url.rstrip("/")
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
-        self._http = httpx.AsyncClient(headers=headers, timeout=httpx.Timeout(timeout, connect=10))
+        self._http = httpx.AsyncClient(
+            headers=headers, timeout=httpx.Timeout(timeout, connect=10), transport=transport
+        )
         self._no_tools: set[str] = set()
 
     async def aclose(self) -> None:

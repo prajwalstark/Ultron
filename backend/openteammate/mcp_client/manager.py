@@ -97,11 +97,16 @@ class McpManager:
             handle.seek(max(path.stat().st_size - size, 0))
             return handle.read().decode(errors="replace")
 
+    def remove_log(self, server_id: str) -> None:
+        if path := self._log_path(server_id):
+            path.unlink(missing_ok=True)
+
     async def _open(self, server: McpServer, stack: AsyncExitStack) -> Client:
         secret: dict[str, str] = {}
         if server.secret:
             secret = self._vault.decrypt(server.secret, f"mcp:{server.id}")
         transport: Any
+        await self._check_allowed(server)
         if server.transport == "stdio":
             # The SDK passes on only a few harmless variables such as PATH, plus the ones given here.
             parameters = StdioServerParameters(
@@ -114,7 +119,6 @@ class McpManager:
             else:
                 transport = stdio_client(parameters)
         else:
-            await self._check_address(server)
             if server.transport == "sse":
                 transport = sse_client(server.url, headers=secret)
             else:
@@ -131,11 +135,14 @@ class McpManager:
         )
         return await stack.enter_async_context(client)
 
-    async def _check_address(self, server: McpServer) -> None:
+    async def _check_allowed(self, server: McpServer) -> None:
+        """Only administrators may run programs on this machine or reach its private network."""
         async with self._db.read() as session:
             owner = await session.get(User, server.user_id)
         if owner and owner.role == "admin":
-            return  # administrators may use servers on their own network
+            return
+        if server.transport == "stdio":
+            raise McpError("Only an administrator can run local MCP servers.")
         parts = urlsplit(server.url)
         await resolve_public(parts.hostname or "", parts.port or 443)
 
@@ -167,6 +174,8 @@ class McpManager:
                 del self._sessions[server.id]
 
     def _explain(self, server: McpServer, cause: BaseException) -> str:
+        if isinstance(cause, McpError):
+            return str(cause)
         if isinstance(cause, FileNotFoundError):
             return f"The command '{server.command}' was not found on the server that runs OpenTeammate."
         if isinstance(cause, TimeoutError):

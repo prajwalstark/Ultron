@@ -25,6 +25,7 @@ from ..llm.base import (
     ToolCallRequest,
     ToolDefinition,
 )
+from ..llm.registry import provider_for
 from ..models import (
     CALL_DONE,
     Agent,
@@ -153,23 +154,14 @@ class TaskRun:
                     TaskStatus.NEEDS_ATTENTION, "This task has no teammate. Assign one to continue."
                 )
             self.agent, self.user = agent, user
-            provider = (
-                await session.get(ModelProvider, agent.provider_id) if agent.provider_id else None
-            )
-            if provider is None:
-                provider = await session.scalar(
-                    select(ModelProvider)
-                    .where(ModelProvider.user_id == user.id)
-                    .order_by(ModelProvider.is_default.desc(), ModelProvider.created_at)
-                    .limit(1)
-                )
+            provider = await provider_for(session, agent)
             if provider is None:
                 raise StopRunError(
                     TaskStatus.NEEDS_ATTENTION,
                     "No model is set up yet. Add one in Settings > Models.",
                 )
             self.provider = provider
-            self.model = (agent.model if agent.provider_id else "") or provider.default_model
+            self.model = agent.model or provider.default_model
             if self.task.project_id:
                 self.project = await session.get(Project, self.task.project_id)
             if self.task.conversation_id:

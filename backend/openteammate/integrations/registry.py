@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from ..models import Connection, utcnow
+from ..models import Connection, User, utcnow
 from ..security.net import USER_AGENT, guarded_client
 from .base import Client, IntegrationError, Provider
 from .github import github
@@ -62,27 +62,41 @@ def http_client(
     return httpx.AsyncClient(**kwargs)
 
 
+async def fresh_secret(services: Services, connection: Connection) -> dict[str, Any]:
+    """The decrypted credentials, renewed first when they are about to expire."""
+    secret: dict[str, Any] = services.vault.decrypt(
+        connection.secret, f"connection:{connection.id}"
+    )
+    if connection.expires_at and connection.expires_at < utcnow() + timedelta(minutes=2):
+        secret = await _refresh(services, connection, secret)
+    return secret
+
+
+async def effective_config(services: Services, connection: Connection) -> dict[str, Any]:
+    """The stored settings, plus whether the owner may reach the local network right now."""
+    async with services.db.read() as session:
+        owner = await session.get(User, connection.user_id)
+    return {**connection.config, "allow_private": bool(owner and owner.role == "admin")}
+
+
 @asynccontextmanager
 async def open_connection(services: Services, connection: Connection) -> AsyncIterator[Client]:
     """Yield a ready client. Marks the connection as broken when its credentials are refused."""
     provider = PROVIDERS[connection.provider]
-    secret = services.vault.decrypt(connection.secret, f"connection:{connection.id}")
-    if connection.expires_at and connection.expires_at < utcnow() + timedelta(minutes=2):
-        secret = await _refresh(services, connection, secret)
+    config = await effective_config(services, connection)
 
     async def refresh() -> dict[str, Any]:
-        fresh = await _refresh(services, connection, secret)
-        return provider.headers(fresh)
+        return provider.headers(await _refresh(services, connection, secret))
 
-    http = http_client(provider, connection.config, secret)
-    async with http:
-        client = Client(connection, secret, http, refresh if secret.get("refresh_token") else None)
-        try:
-            yield client
-        except IntegrationError as exc:
-            if exc.auth:
-                await set_status(services, connection.id, "error", str(exc))
-            raise
+    try:
+        secret = await fresh_secret(services, connection)
+        async with http_client(provider, config, secret) as http:
+            renew = refresh if secret.get("refresh_token") else None
+            yield Client(connection, secret, http, renew, config)
+    except IntegrationError as exc:
+        if exc.auth:
+            await set_status(services, connection.id, "error", str(exc))
+        raise
 
 
 async def set_status(services: Services, connection_id: str, status: str, error: str = "") -> None:

@@ -29,12 +29,21 @@ logger = logging.getLogger(__name__)
 
 
 class OllamaClient:
-    def __init__(self, base_url: str, timeout: float = 600, api_key: str = "") -> None:
+    def __init__(
+        self,
+        base_url: str,
+        timeout: float = 600,
+        api_key: str = "",
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
         self.base_url = base_url.rstrip("/")
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         # The first token can take minutes on a CPU while the model loads.
         self._http = httpx.AsyncClient(
-            base_url=self.base_url, headers=headers, timeout=httpx.Timeout(timeout, connect=5)
+            base_url=self.base_url,
+            headers=headers,
+            timeout=httpx.Timeout(timeout, connect=5),
+            transport=transport,
         )
         self._capabilities: dict[str, list[str]] = {}
 

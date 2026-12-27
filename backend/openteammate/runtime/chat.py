@@ -8,6 +8,7 @@ import re
 from sqlalchemy import select, update
 
 from ..llm.base import ChatOptions, LLMError, LLMMessage
+from ..llm.registry import provider_for
 from ..models import Agent, Attachment, Conversation, Message, Task
 from ..services import Services, Tx
 from .prompt import estimate_tokens
@@ -119,13 +120,8 @@ async def summarize_if_long(services: Services, conversation_id: str, task: Task
     old = rows[:-KEEP_RECENT]
     if any(m.status in ("queued", "working", "waiting") for m in old):
         return
-    from ..models import ModelProvider
-
     async with services.db.read() as session:
-        query = select(ModelProvider).where(ModelProvider.user_id == agent.user_id)
-        if agent.provider_id:
-            query = query.where(ModelProvider.id == agent.provider_id)
-        provider = await session.scalar(query.order_by(ModelProvider.is_default.desc()).limit(1))
+        provider = await provider_for(session, agent)
     model = agent.model or (provider.default_model if provider else "")
     if provider is None or not model:
         return

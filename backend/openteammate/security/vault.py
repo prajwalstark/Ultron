@@ -32,11 +32,15 @@ class Vault:
 
     @classmethod
     def open(cls, data_dir: Path, configured: str = "") -> Vault:
-        """Use the configured key, or create ``secret.key`` (mode 0600) on first run."""
+        """Use the configured keys, or create ``secret.key`` (mode 0600) on first run.
+
+        ``configured`` may hold several keys separated by commas, newest first.
+        """
         if configured:
-            if len(configured) < 32:
+            keys = [k.strip() for k in configured.split(",") if k.strip()]
+            if any(len(k) < 32 for k in keys):
                 raise VaultError("OPENTEAMMATE_SECRET_KEY must be at least 32 characters")
-            return cls([configured])
+            return cls(keys)
         path = data_dir / "secret.key"
         if not path.exists():
             write_key_file(path, [secrets.token_urlsafe(48)])

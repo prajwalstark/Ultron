@@ -23,7 +23,8 @@ class Settings(BaseSettings):
     port: int = Field(default=8700, ge=1, le=65535)
     public_url: str = "http://localhost:8700"
     allowed_origins: str = ""
-    trusted_proxy: bool = False
+    #: Addresses or networks of reverse proxies whose X-Forwarded-For header is believed.
+    trusted_proxies: str = ""
     static_dir: Path | None = None
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     log_format: Literal["json", "text"] = "json"

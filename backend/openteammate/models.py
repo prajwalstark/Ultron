@@ -24,6 +24,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    select,
 )
 from sqlalchemy.engine import Dialect
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -145,6 +146,10 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
+#: Work queued for a deactivated account waits until it is active again.
+ACTIVE_USERS = select(User.id).where(User.is_active.is_(True))
+
+
 class AuthSession(Base):
     """A browser session or a personal API token. Only a hash of the token is stored."""
 
@@ -159,12 +164,6 @@ class AuthSession(Base):
     expires_at: Mapped[datetime]
 
 
-class AppSetting(Base):
-    __tablename__ = "app_settings"
-    key: Mapped[str] = mapped_column(String(80), primary_key=True)
-    value: Mapped[dict[str, Any]] = mapped_column(default=dict)
-
-
 class ModelProvider(Base):
     __tablename__ = "model_providers"
     id: Mapped[str] = mapped_column(ID, primary_key=True, default=new_id)
@@ -176,6 +175,10 @@ class ModelProvider(Base):
     max_concurrency: Mapped[int] = mapped_column(Integer, default=2)
     default_model: Mapped[str] = mapped_column(String(200), default="")
     is_default: Mapped[bool] = mapped_column(Boolean, default=False)
+    #: Usable by everyone on this server. Only administrators can share.
+    shared: Mapped[bool] = mapped_column(Boolean, default=False)
+    #: Set by the server when an administrator adds the provider, never taken from a request.
+    allow_private: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 

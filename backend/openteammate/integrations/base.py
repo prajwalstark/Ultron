@@ -85,9 +85,10 @@ class Client:
         secret: dict[str, Any],
         http: httpx.AsyncClient,
         refresh: Callable[[], Awaitable[dict[str, Any]]] | None = None,
+        config: dict[str, Any] | None = None,
     ) -> None:
         self.connection = connection
-        self.config: dict[str, Any] = connection.config
+        self.config: dict[str, Any] = config or connection.config
         self.secret = secret
         self.http = http
         self._refresh = refresh

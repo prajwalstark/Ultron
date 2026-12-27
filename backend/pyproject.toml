@@ -2,7 +2,7 @@
 name = "openteammate"
 version = "0.1.0"
 description = "Self-hosted AI teammates that run on your own models, tools and infrastructure."
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 license = "Apache-2.0"
 dependencies = [
   "fastapi>=0.115",
@@ -54,7 +54,7 @@ packages = ["openteammate"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py311"
+target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "ASYNC", "S", "RUF", "SIM", "PTH"]
@@ -64,7 +64,7 @@ ignore = ["E501", "RUF001", "RUF002", "RUF003", "RUF012", "B008", "S311", "SIM10
 "tests/**" = ["S", "ASYNC", "PTH"]
 
 [tool.mypy]
-python_version = "3.11"
+python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
 exclude = ["migrations/versions"]

@@ -16,6 +16,7 @@ from sqlalchemy import delete, select, text, update
 from ..bus import CONTROL, WORK
 from ..logs import task_id_var
 from ..models import (
+    ACTIVE_USERS,
     Agent,
     AuthSession,
     CallStatus,
@@ -137,7 +138,11 @@ class Worker:
             candidates = list(
                 await session.scalars(
                     select(Task)
-                    .where(Task.status == TaskStatus.QUEUED, Task.run_after <= utcnow())
+                    .where(
+                        Task.status == TaskStatus.QUEUED,
+                        Task.run_after <= utcnow(),
+                        Task.user_id.in_(ACTIVE_USERS),
+                    )
                     .order_by(Task.priority.desc(), Task.run_after, Task.created_at)
                     .limit(100)
                 )

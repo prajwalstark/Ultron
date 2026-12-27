@@ -5,11 +5,38 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 
-from ..models import ModelProvider
+from sqlalchemy import Select, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..models import Agent, ModelProvider
+from ..security.net import GuardedTransport
 from ..security.vault import Vault
 from .base import LLMClient
 from .ollama import OllamaClient
 from .openai_compat import OpenAICompatibleClient
+
+
+def usable_providers(user_id: str) -> Select[ModelProvider]:
+    """Providers a person may use, best default first: their own, then shared ones."""
+    return (
+        select(ModelProvider)
+        .where(or_(ModelProvider.user_id == user_id, ModelProvider.shared.is_(True)))
+        .order_by(
+            (ModelProvider.user_id == user_id).desc(),
+            ModelProvider.is_default.desc(),
+            ModelProvider.created_at,
+        )
+    )
+
+
+async def provider_for(session: AsyncSession, agent: Agent) -> ModelProvider | None:
+    """The agent's own provider, or its owner's default if it has none (or lost access to it)."""
+    query = usable_providers(agent.user_id)
+    if agent.provider_id:
+        chosen = await session.scalar(query.where(ModelProvider.id == agent.provider_id))
+        if chosen:
+            return chosen
+    return await session.scalar(query.limit(1))
 
 
 @dataclass
@@ -39,9 +66,11 @@ class LLMRegistry:
         key = ""
         if provider.secret:
             key = self._vault.decrypt(provider.secret, f"provider:{provider.id}")["api_key"]
+        # Members may only use model servers on the public internet; see security/net.py.
+        transport = None if provider.allow_private else GuardedTransport()
         if provider.kind == "ollama":
-            return OllamaClient(provider.base_url, self._timeout, key)
-        return OpenAICompatibleClient(provider.base_url, key, self._timeout)
+            return OllamaClient(provider.base_url, self._timeout, key, transport)
+        return OpenAICompatibleClient(provider.base_url, key, self._timeout, transport)
 
     async def aclose(self) -> None:
         for _, handle in self._handles.values():
