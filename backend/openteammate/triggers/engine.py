@@ -33,6 +33,8 @@ from .schedule import ScheduleError, next_run
 logger = logging.getLogger(__name__)
 
 MAX_CHAIN = 3
+#: Tasks started by one check of an inbox or repository.
+MAX_EVENTS = 25
 #: A schedule missed while the server was off runs once, unless it is older than this.
 CATCH_UP = timedelta(hours=12)
 
@@ -145,6 +147,7 @@ async def run_due(services: Services) -> int:
                 continue
             if automation.config.get("mode") == "once":
                 automation.enabled = False
+                automation.next_run_at = None
             elif now - planned > CATCH_UP:
                 automation.last_error = (
                     f"Skipped the run planned for {planned:%Y-%m-%d %H:%M} UTC; the server was off."
@@ -267,8 +270,12 @@ async def _poll(services: Services, automation: Automation) -> None:
             return
         row.last_error = ""
         row.state = state
-        for event in events[:25]:
+        skipped = len(events) - MAX_EVENTS
+        for event in events[:MAX_EVENTS]:
             await fire(tx, row, event["key"], summary=event["summary"], payload=event["payload"])
+        if skipped > 0:
+            row.last_error = f"{skipped} events were skipped because too many came at once."
+            logger.warning("events skipped", extra={"automation_id": row.id, "count": skipped})
 
 
 def first_poll_at() -> datetime:

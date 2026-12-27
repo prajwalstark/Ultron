@@ -69,10 +69,10 @@ class BubblewrapSandbox:
             args += ["--ro-bind-try", f"/etc/{name}", f"/etc/{name}"]
         for path in self._extra:
             args += ["--ro-bind", path, path]
-        args += ["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]  # noqa: S108
+        args += ["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]  # noqa: S108  # nosec B108 - private to the sandbox
         args += ["--bind", str(workspace), "/workspace", "--chdir", "/workspace", "--clearenv"]
         path_env = ":".join([*(p for p in self._extra if p.endswith("/bin")), BASE_PATH])
-        env = {"PATH": path_env, "HOME": "/tmp", "LANG": "C.UTF-8", "CI": "true", **GIT_ENV}  # noqa: S108
+        env = {"PATH": path_env, "HOME": "/tmp", "LANG": "C.UTF-8", "CI": "true", **GIT_ENV}  # noqa: S108  # nosec B108 - private to the sandbox
         for key, value in env.items():
             args += ["--setenv", key, value]
         # CPU seconds, file size (1 GB) and process count bound a runaway command.
@@ -111,10 +111,10 @@ class DockerSandbox:
             "--network",
             "bridge" if s.sandbox_network else "none",
         ]
-        args += ["--read-only", "--tmpfs", "/tmp:rw,exec,size=512m"]  # noqa: S108
+        args += ["--read-only", "--tmpfs", "/tmp:rw,exec,size=512m"]  # noqa: S108  # nosec B108 - private to the sandbox
         args += ["--user", f"{os.getuid()}:{os.getgid()}"]
         args += ["--mount", f"type=bind,src={workspace},dst=/workspace", "--workdir", "/workspace"]
-        for key, value in {"HOME": "/tmp", "CI": "true", **GIT_ENV}.items():  # noqa: S108
+        for key, value in {"HOME": "/tmp", "CI": "true", **GIT_ENV}.items():  # noqa: S108  # nosec B108 - private to the sandbox
             args += ["--env", f"{key}={value}"]
         return [*args, "--entrypoint", "/bin/bash", s.sandbox_image, "-c", command]
 

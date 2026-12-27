@@ -162,11 +162,13 @@ def fit(
     *,
     context_tokens: int,
     reserve: int,
+    background: str = "",
 ) -> list[LLMMessage]:
     """Trim to the context window without breaking the tool call/result pairing.
 
-    Keeps, in order of priority: the system prompt and the request, the newest steps, then older
-    steps with their results shortened, then conversation history.
+    Keeps, in order of priority: the system prompt and the request, the ``background`` (a summary of
+    the earlier conversation), the newest steps, older steps with their results shortened, and then
+    conversation history.
     """
     budget = context_tokens - reserve - estimate_tokens(system) - 10
     budget -= sum(estimate_tokens(f"{t.name}{t.description}{t.parameters}") + 10 for t in tools)
@@ -176,6 +178,10 @@ def fit(
     if _cost(request) > budget // 2:
         request = LLMMessage("user", clip(request.content, max(budget // 2 * 3, 900)))
     budget -= _cost(request)
+    opening = [LLMMessage("system", system)]
+    if background:
+        opening.append(LLMMessage("user", clip(background, max(budget, 300))))
+        budget -= _cost(opening[-1])
 
     # An assistant message and the results it asked for stand or fall together.
     groups: list[list[LLMMessage]] = []
@@ -224,7 +230,7 @@ def fit(
                 dropped += 1
     kept.reverse()
 
-    result = [LLMMessage("system", system)]
+    result = opening
     recent: list[LLMMessage] = []
     for message in reversed(history):
         cost = _cost(message)

@@ -128,9 +128,7 @@ def restore(settings: Settings, archive_path: Path) -> Path | None:
     try:
         with tempfile.TemporaryDirectory(prefix=".restore-", dir=settings.data_dir) as name:
             work = Path(name)
-            with tarfile.open(archive_path, "r:gz") as archive:
-                archive.extractall(work, filter="data")
-            info = json.loads((work / "backup.json").read_text())
+            info = _unpack(archive_path, work)
             sqlite_backup = info["database"] == "openteammate.db"
             if sqlite_backup != settings.is_sqlite:
                 raise MaintenanceError(
@@ -141,6 +139,18 @@ def restore(settings: Settings, archive_path: Path) -> Path | None:
             return _swap_in(settings, work, info["database"])
     finally:
         lock.release()
+
+
+def _unpack(archive_path: Path, work: Path) -> dict[str, Any]:
+    try:
+        with tarfile.open(archive_path, "r:gz") as archive:
+            archive.extractall(work, filter="data")  # refuses links and paths that lead outside
+        info: dict[str, Any] = json.loads((work / "backup.json").read_text())
+        if not (work / info["database"]).is_file():
+            raise KeyError("database")
+    except (tarfile.TarError, EOFError, OSError, ValueError, KeyError) as exc:
+        raise MaintenanceError(f"{archive_path} is not a usable OpenTeammate backup") from exc
+    return info
 
 
 def _check_sqlite(path: Path) -> None:

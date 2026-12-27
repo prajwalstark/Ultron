@@ -258,6 +258,9 @@ async def _draft(c: Client, a: MailboxCompose) -> Any:
                 if "\\Drafts" in line and (match := re.search(r'"([^"]+)"\s*$|(\S+)\s*$', line)):
                     name = match.group(1) or match.group(2)
             status, detail = box.append(f'"{name}"', "(\\Draft)", None, message.as_bytes())
+            if status != "OK" and b"TRYCREATE" in b" ".join(x for x in detail if x):
+                box.create(f'"{name}"')  # a new mailbox may not have the folder yet
+                status, detail = box.append(f'"{name}"', "(\\Draft)", None, message.as_bytes())
             if status != "OK":
                 raise IntegrationError(f"Could not save the draft: {detail}")
             return name

@@ -12,11 +12,11 @@ import asyncio
 import contextlib
 import logging
 import time
+from collections.abc import Callable
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
 
 import httpx2
 from mcp import Client, StdioServerParameters, stdio_client
@@ -28,7 +28,7 @@ from sqlalchemy import select
 from .. import __version__
 from ..db import Database
 from ..models import McpServer, McpTool, Risk, User, utcnow
-from ..security.net import BlockedAddressError, resolve_public
+from ..security.net import BlockedAddressError, checked_address
 from ..security.vault import Vault
 from ..tools.base import ToolContext, ToolError, ToolOutput, ToolSpec
 from ..tools.toolbox import safe_name
@@ -59,6 +59,46 @@ def _flatten(exc: BaseException) -> BaseException:
     while isinstance(exc, BaseExceptionGroup) and exc.exceptions:
         exc = exc.exceptions[0]
     return exc
+
+
+class _PinnedTransport(httpx2.AsyncBaseTransport):
+    """Connects only to the public address that was checked, so DNS cannot change in between."""
+
+    def __init__(self) -> None:
+        self._direct = httpx2.AsyncHTTPTransport()
+        self._proxied = httpx2.AsyncClient(follow_redirects=False)
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        url = request.url
+        port = url.port or (443 if url.scheme == "https" else 80)
+        address = await checked_address(url.scheme, url.host, port)
+        if address is None:
+            return await self._proxied.send(request, stream=True)
+        request.extensions = {**request.extensions, "sni_hostname": url.host}
+        request.url = url.copy_with(host=address)  # the Host header is already set
+        return await self._direct.handle_async_request(request)
+
+    async def aclose(self) -> None:
+        await self._direct.aclose()
+        await self._proxied.aclose()
+
+
+def _http_factory(*, private: bool) -> Callable[..., httpx2.AsyncClient]:
+    def make(
+        headers: dict[str, str] | None = None,
+        timeout: httpx2.Timeout | None = None,
+        auth: httpx2.Auth | None = None,
+    ) -> httpx2.AsyncClient:
+        return httpx2.AsyncClient(
+            headers=headers,
+            timeout=timeout or httpx2.Timeout(30, read=CALL_TIMEOUT),
+            auth=auth,
+            # Credentials travel in headers, so a redirect must not carry them somewhere else.
+            follow_redirects=False,
+            transport=None if private else _PinnedTransport(),
+        )
+
+    return make
 
 
 class McpManager:
@@ -106,7 +146,9 @@ class McpManager:
         if server.secret:
             secret = self._vault.decrypt(server.secret, f"mcp:{server.id}")
         transport: Any
-        await self._check_allowed(server)
+        admin = await self._owner_is_admin(server)
+        if server.transport == "stdio" and not admin:
+            raise McpError("Only an administrator can run local MCP servers.")
         if server.transport == "stdio":
             # The SDK passes on only a few harmless variables such as PATH, plus the ones given here.
             parameters = StdioServerParameters(
@@ -119,14 +161,11 @@ class McpManager:
             else:
                 transport = stdio_client(parameters)
         else:
+            factory = _http_factory(private=admin)
             if server.transport == "sse":
-                transport = sse_client(server.url, headers=secret)
+                transport = sse_client(server.url, headers=secret, httpx_client_factory=factory)
             else:
-                http = await stack.enter_async_context(
-                    httpx2.AsyncClient(
-                        headers=secret, timeout=httpx2.Timeout(30, read=CALL_TIMEOUT)
-                    )
-                )
+                http = await stack.enter_async_context(factory(headers=secret))
                 transport = streamable_http_client(server.url, http_client=http)
         client = Client(
             transport,
@@ -135,16 +174,11 @@ class McpManager:
         )
         return await stack.enter_async_context(client)
 
-    async def _check_allowed(self, server: McpServer) -> None:
+    async def _owner_is_admin(self, server: McpServer) -> bool:
         """Only administrators may run programs on this machine or reach its private network."""
         async with self._db.read() as session:
             owner = await session.get(User, server.user_id)
-        if owner and owner.role == "admin":
-            return
-        if server.transport == "stdio":
-            raise McpError("Only an administrator can run local MCP servers.")
-        parts = urlsplit(server.url)
-        await resolve_public(parts.hostname or "", parts.port or 443)
+        return owner is not None and owner.role == "admin"
 
     async def _own_session(self, server: McpServer, session: _Session) -> None:
         try:

@@ -69,7 +69,7 @@ class AgentIn(In):
     provider_id: str | None = None
     model: str = Field(default="", max_length=200)
     temperature: float = Field(default=0.3, ge=0, le=2)
-    context_tokens: int = Field(default=8192, ge=2048, le=1_000_000)
+    context_tokens: int = Field(default=8192, ge=4096, le=1_000_000)
     thinking: bool = False
     permission_level: Level = "assisted"
     toolsets: list[Toolset] = Field(default_factory=list, max_length=10)
@@ -88,7 +88,7 @@ class AgentPatch(In):
     provider_id: str | None = None
     model: str | None = Field(default=None, max_length=200)
     temperature: float | None = Field(default=None, ge=0, le=2)
-    context_tokens: int | None = Field(default=None, ge=2048, le=1_000_000)
+    context_tokens: int | None = Field(default=None, ge=4096, le=1_000_000)
     thinking: bool | None = None
     permission_level: Level | None = None
     toolsets: list[Toolset] | None = None

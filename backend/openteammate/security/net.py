@@ -55,6 +55,27 @@ def _has_proxy(scheme: str) -> bool:
     return any(os.environ.get(name) for name in names)
 
 
+async def checked_address(scheme: str, host: str, port: int) -> str | None:
+    """The public address to connect to for ``host``, or None when an egress proxy connects for us.
+
+    Raises ``BlockedAddressError`` for anything private.
+    """
+    if scheme not in ("http", "https"):
+        raise BlockedAddressError(f"Only http and https URLs are allowed, not {scheme}")
+    try:
+        literal = ipaddress.ip_address(host)
+    except ValueError:
+        literal = None
+    if literal is not None and not is_public(host):
+        raise BlockedAddressError("Private and reserved addresses are not allowed")
+    if _has_proxy(scheme):
+        # An egress proxy does its own DNS, so pinning is impossible; it is also the boundary.
+        if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
+            raise BlockedAddressError(f"{host} is a private name")
+        return None
+    return host if literal is not None else await resolve_public(host, port)
+
+
 class GuardedTransport(httpx.AsyncBaseTransport):
     def __init__(self) -> None:
         self._direct = httpx.AsyncHTTPTransport(retries=1)
@@ -62,29 +83,17 @@ class GuardedTransport(httpx.AsyncBaseTransport):
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         url = request.url
-        if url.scheme not in ("http", "https"):
-            raise BlockedAddressError(f"Only http and https URLs are allowed, not {url.scheme}")
-        host = url.host
         port = url.port or (443 if url.scheme == "https" else 80)
-        try:
-            literal = ipaddress.ip_address(host)
-        except ValueError:
-            literal = None
-        if literal is not None and not is_public(host):
-            raise BlockedAddressError("Private and reserved addresses are not allowed")
-        if _has_proxy(url.scheme):
-            # An egress proxy does its own DNS, so pinning is impossible; it is also the boundary.
-            if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
-                raise BlockedAddressError(f"{host} is a private name")
+        address = await checked_address(url.scheme, url.host, port)
+        if address is None:
             client = self._clients.setdefault("proxy", httpx.AsyncClient(follow_redirects=False))
             return await client.send(request, stream=True)
-        address = host if literal is not None else await resolve_public(host, port)
         pinned = httpx.Request(
             request.method,
             url.copy_with(host=address),
             headers=request.headers,
             stream=request.stream,
-            extensions={**request.extensions, "sni_hostname": host},
+            extensions={**request.extensions, "sni_hostname": url.host},
         )
         return await self._direct.handle_async_request(pinned)
 

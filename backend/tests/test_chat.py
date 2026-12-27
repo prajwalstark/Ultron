@@ -1,0 +1,182 @@
+"""Conversations: answers, mentions, attachments, streaming and interruption."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+from openteammate.services import Services
+
+from .conftest import Api
+from .fakes import Brain, Reply, call, say
+
+
+async def answer(
+    api: Api, conversation: dict[str, Any], *, status: str = "complete"
+) -> dict[str, Any]:
+    async with asyncio.timeout(8):
+        while True:
+            page = await api("GET", f"/conversations/{conversation['id']}/messages")
+            last: dict[str, Any] = page["messages"][-1]
+            if last["status"] == status:
+                return last
+            await asyncio.sleep(0.02)
+
+
+async def send(
+    api: Api, conversation: dict[str, Any], content: str, **extra: Any
+) -> dict[str, Any]:
+    result: dict[str, Any] = await api(
+        "POST", f"/conversations/{conversation['id']}/messages", {"content": content, **extra}
+    )
+    return result
+
+
+async def test_answers_with_tool_activity_and_remembers_the_conversation(
+    api: Api, brain: Brain
+) -> None:
+    ada = await api.agent(toolsets=["files"])
+    talk = await api("POST", "/conversations", {"agent_ids": [ada["id"]]})
+    brain.script(
+        "Ada", call("write_file", path="x.txt", content="1"), say("Saved it.", thinking="Hmm.")
+    )
+    await send(api, talk, "Save a file please")
+    reply = await answer(api, talk)
+    assert reply["content"] == "Saved it."
+    assert [s["name"] for s in reply["steps"]] == ["write_file"]
+    assert reply["thinking"] == "Hmm."
+    brain.script("Ada", say("You asked for a file."))
+    await send(api, talk, "What did I ask?")
+    await answer(api, talk)
+    contents = [m["content"] for m in brain.requests[-1]["messages"]]
+    assert contents[-3:] == ["Save a file please", "Saved it.", "What did I ask?"]
+    [listed] = await api("GET", "/conversations")
+    assert listed["title"] == "Save a file please"
+    assert listed["last_message"] == "You asked for a file."
+    assert [c["id"] for c in await api("GET", "/conversations?q=asked for")] == [talk["id"]]
+
+
+async def test_mentions_choose_who_answers_and_can_add_people(api: Api, brain: Brain) -> None:
+    ada, bo, cy = await api.agent("Ada"), await api.agent("Bo Li"), await api.agent("Cy")
+    talk = await api("POST", "/conversations", {"agent_ids": [ada["id"], bo["id"]]})
+    assert talk["kind"] == "group"
+    brain.script("Bo Li", say("Bo here."))
+    page = await send(api, talk, "Hello @bo-li")
+    assert [m["agent_id"] for m in page["messages"]] == [None, bo["id"]]
+    await answer(api, talk)
+    brain.script("Ada", say("Ada here."))
+    brain.script("Bo Li", say("Bo again."))
+    page = await send(api, talk, "@all hello")
+    assert len(page["messages"]) == 3
+    brain.script("Cy", say("Cy here."))
+    await send(api, talk, "@Cy welcome, mail me at a@cy")
+    await answer(api, talk)
+    assert (await api("GET", f"/conversations/{talk['id']}"))["agent_ids"] == [
+        ada["id"],
+        bo["id"],
+        cy["id"],
+    ]
+    system = next(r for r in brain.requests if r["messages"][0]["content"].startswith("You are Cy"))
+    assert "[Bo Li]: Bo here." in str(system["messages"])
+
+
+async def test_attachments_are_read_as_outside_content(api: Api, brain: Brain) -> None:
+    ada = await api.agent()
+    talk = await api("POST", "/conversations", {"agent_ids": [ada["id"]]})
+    upload = await api.http.post(
+        "/api/attachments", files={"file": ("../../evil name.csv", b"a,b\n1,2", "text/html")}
+    )
+    assert upload.status_code == 201
+    item = upload.json()
+    assert item["filename"] == "evil name.csv" and item["readable"]
+    brain.script("Ada", say("Two columns."))
+    await send(api, talk, "Look", attachment_ids=[item["id"]])
+    reply = await answer(api, talk)
+    request = brain.requests[-1]["messages"][-1]["content"]
+    assert "<outside-content" in request and "a,b" in request
+    assert reply["task"]["saw_untrusted"]
+    download = await api.http.get(f"/api/attachments/{item['id']}/download")
+    assert download.content == b"a,b\n1,2"
+    assert download.headers["content-type"] == "application/octet-stream"
+    assert "attachment" in download.headers["content-disposition"]
+
+
+async def test_stop_keeps_the_partial_answer_and_continue_resumes(
+    api: Api, brain: Brain, services: Services
+) -> None:
+    ada = await api.agent()
+    talk = await api("POST", "/conversations", {"agent_ids": [ada["id"]]})
+    user = (await api("GET", "/auth/state"))["user"]["id"]
+    brain.script("Ada", Reply(text="one two three four five six", drip=0.25))
+    async with services.bus.subscribe(f"user:{user}") as events:
+        await send(api, talk, "Count")
+        text = ""
+        async with asyncio.timeout(5):
+            while "two" not in text:
+                event = await events.get()
+                if event["type"] == "delta":
+                    assert event["offset"] == len(text)
+                    text += event["text"]
+    page = await api("GET", f"/conversations/{talk['id']}/messages")
+    message = page["messages"][-1]
+    assert message["status"] == "working"
+    await api("POST", f"/messages/{message['id']}/stop")
+    stopped = await answer(api, talk, status="stopped")
+    assert "one" in stopped["content"] and "six" not in stopped["content"]
+    brain.script("Ada", say("Six."))
+    await api("POST", f"/messages/{message['id']}/continue")
+    assert (await answer(api, talk))["content"] == "Six."
+
+
+async def test_a_model_problem_is_explained_in_the_chat_and_can_be_continued(
+    api: Api, brain: Brain
+) -> None:
+    ada = await api.agent()
+    talk = await api("POST", "/conversations", {"agent_ids": [ada["id"]]})
+    brain.script("Ada", Reply(status=404))
+    await send(api, talk, "Hello")
+    # "waiting", not "failed": the person can fix the model and continue the same reply.
+    reply = await answer(api, talk, status="waiting")
+    assert reply["task"]["status"] == "needs_attention"
+    assert "not installed" in reply["task"]["status_reason"]
+    brain.script("Ada", say("Hello Kim."))
+    await api("POST", f"/messages/{reply['id']}/continue")
+    assert (await answer(api, talk))["content"] == "Hello Kim."
+
+
+async def test_deleting_a_conversation_removes_its_files(
+    api: Api, brain: Brain, services: Services
+) -> None:
+    ada = await api.agent(toolsets=["files"])
+    talk = await api("POST", "/conversations", {"agent_ids": [ada["id"]]})
+    item = (await api.http.post("/api/attachments", files={"file": ("a.txt", b"hi")})).json()
+    brain.script("Ada", call("write_file", path="x", content="1"), say("ok"))
+    await send(api, talk, "hi", attachment_ids=[item["id"]])
+    await answer(api, talk)
+    space = services.workspaces.path(f"chat-{talk['id']}-{ada['id']}")
+    assert space.exists()
+    await api("DELETE", f"/conversations/{talk['id']}")
+    assert not space.exists()
+    assert not list(services.settings.uploads_dir.rglob(item["id"]))
+    await api("GET", f"/conversations/{talk['id']}", expect=404)
+
+
+async def test_long_conversations_are_summarised(api: Api, brain: Brain) -> None:
+    ada = await api.agent(context_tokens=4096)
+    talk = await api("POST", "/conversations", {"agent_ids": [ada["id"]]})
+    brain.script("Ada", Reply(status=404))  # one broken reply must not prevent summaries for ever
+    await send(api, talk, "hello?")
+    await answer(api, talk, status="waiting")
+    brain.script("?", *[say("They asked numbered questions.")] * 4)
+    for i in range(8):
+        brain.script("Ada", say(f"answer {i} " + "word " * 100))
+        await send(api, talk, f"question {i} " + "word " * 100)
+        await answer(api, talk)
+        await asyncio.sleep(0.05)
+    brain.script("Ada", say("done"))
+    await send(api, talk, "last")
+    await answer(api, talk)
+    [final] = [r["messages"] for r in brain.requests if r["messages"][-1]["content"] == "last"]
+    assert "They asked numbered questions." in final[1]["content"]
+    assert "question 0" not in str(final)
+    assert "answer 7" in str(final)

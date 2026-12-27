@@ -136,6 +136,7 @@ class TaskRun:
                 await self._take_note()
                 if not await self._finish_open_calls():
                     return  # suspended or finished
+                self._check_limits()  # after the open calls, so the last step is never lost
                 if await self._think():
                     return
         except StopRunError as stop:
@@ -222,9 +223,6 @@ class TaskRun:
         )
         names = {a.id: a.name for a in self.teammates}
         self.history = chat_history(list(reversed(list(rows))), self.agent, names)
-        if self.conversation.summary:
-            note = f"[Summary of the earlier conversation]\n{self.conversation.summary}"
-            self.history.insert(0, LLMMessage("user", note))
 
     async def _begin(self) -> None:
         async with self.services.tx() as tx:
@@ -318,7 +316,7 @@ class TaskRun:
         return text
 
     async def _take_note(self) -> None:
-        """Pick up a follow-up message from the user, and check limits."""
+        """Pick up a follow-up message from the user."""
         async with self.services.tx() as tx:
             task = await self._own(tx)
             if task.pending_note:
@@ -331,6 +329,8 @@ class TaskRun:
                     await self._record_results(tx)
                     await self._append(tx, "user", task.pending_note)
                     task.pending_note = ""
+
+    def _check_limits(self) -> None:
         if self.task.steps_used >= self.agent.max_steps:
             raise StopRunError(
                 TaskStatus.NEEDS_ATTENTION,
@@ -410,6 +410,7 @@ class TaskRun:
             now=utcnow(),
         )
         reserve = max(512, min(self.agent.context_tokens // 4, 8192))
+        summary = self.conversation.summary if self.conversation else ""
         messages = fit(
             system,
             self.history,
@@ -417,6 +418,7 @@ class TaskRun:
             definitions,
             context_tokens=self.agent.context_tokens,
             reserve=reserve,
+            background=f"[Summary of the earlier conversation]\n{summary}" if summary else "",
         )
         options = ChatOptions(
             self.agent.temperature, self.agent.context_tokens, reserve, thinking=self.agent.thinking
@@ -610,7 +612,7 @@ class TaskRun:
         status: CallStatus,
         result: str,
         spec: ToolSpec | None = None,
-        **data: object,
+        data: dict[str, Any] | None = None,
     ) -> None:
         async with self.services.tx() as tx:
             task = await self._own(tx)
@@ -686,7 +688,7 @@ class TaskRun:
             async with self.services.tx() as tx:
                 (await self._own(tx)).saw_untrusted = True
         status = CallStatus.FAILED if output.is_error else CallStatus.SUCCEEDED
-        await self._close(call, status, text, spec, **output.data)
+        await self._close(call, status, text, spec, output.data)
         await self._audit(spec, call, ok=not output.is_error)
         if output.finish:
             return await self._finish(output)
@@ -847,7 +849,7 @@ class TaskRun:
             text, failed = await subtask_report(
                 ToolContext(self.services, self.user, self.agent, self.task), ids
             )
-            await self._close(call, CallStatus.SUCCEEDED, text, spec, some_failed=failed)
+            await self._close(call, CallStatus.SUCCEEDED, text, spec, {"some_failed": failed})
             return "continue"
         if "answer" in call.data:
             await self._close(

@@ -19,6 +19,7 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import time
 from collections import defaultdict
 from dataclasses import dataclass
@@ -278,3 +279,33 @@ def resolve_inside(root: Path, name: str, *, write: bool = False) -> Path:
     if write and any(part.lower() == ".git" for part in target.relative_to(base).parts):
         raise WorkspaceError("The .git directory cannot be edited; use the git tools")
     return target
+
+
+def read_inside(root: Path, name: str, limit: int) -> bytes:
+    """Read a regular file below ``root`` without following any link.
+
+    Each folder is opened relative to the one before it, so a command that runs at the same time
+    cannot swap a folder for a link to somewhere else between a check and the read.
+    """
+    parts = [p for p in name.split("/") if p not in ("", ".")]
+    if not parts or ".." in parts or "\x00" in name:
+        raise WorkspaceError("That path is outside the workspace")
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for i, part in enumerate(parts):
+            last = i == len(parts) - 1
+            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+            child = os.open(part, flags if last else flags | os.O_DIRECTORY, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise WorkspaceError("That is not a regular file")
+        if info.st_size > limit:
+            raise WorkspaceError("That file is too large to download")
+        with os.fdopen(fd, "rb", closefd=False) as handle:
+            return handle.read(limit)
+    except OSError as exc:
+        raise WorkspaceError("That file does not exist") from exc
+    finally:
+        os.close(fd)

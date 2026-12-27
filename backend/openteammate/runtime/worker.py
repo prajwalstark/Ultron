@@ -188,6 +188,7 @@ class Worker:
         heartbeat = asyncio.create_task(self._heartbeat(task.id, lease))
         try:
             await TaskRun(self.services, task, lease).execute()
+            heartbeat.cancel()  # the lease ended with the run; it must not cut the summary short
             if task.kind == "chat" and task.conversation_id:
                 await summarize_if_long(self.services, task.conversation_id, task)
         except LeaseLostError:

@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
+import os
 from datetime import datetime
+from pathlib import Path
 from typing import Annotated, Any, Literal
+from urllib.parse import quote
 
 import jsonschema
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Response
 from pydantic import Field
 from sqlalchemy import func, select, update
 
@@ -30,12 +34,15 @@ from ..runtime.projects import workspace_id
 from ..runtime.receipt import Receipt, build_receipt
 from ..runtime.tasks import TaskStateError, cancel, create_task, enqueue, resume, settle
 from ..sandbox.base import SandboxUnavailableError
-from ..workspaces import WorkspaceError
+from ..tools.files import SKIP_DIRS
+from ..workspaces import WorkspaceError, read_inside
 from .conversations import attachment_out
 from .deps import ApiError, CurrentActor, CurrentUser, Svc, not_found, owned
 from .schemas import ApprovalOut, AttachmentOut, In, Ok, Out, TaskOut, ToolCallOut
 
 router = APIRouter(prefix="/api", tags=["Tasks"])
+
+MAX_DOWNLOAD = 50_000_000
 
 Filter = Literal["all", "open", "running", "completed", "failed", "approval", "attention"]
 FILTERS: dict[str, tuple[TaskStatus, ...]] = {
@@ -97,6 +104,11 @@ class TimelineItem(Out):
     body: str = ""
     actor: str = "system"
     tool: ToolCallOut | None = None
+
+
+class WorkspaceFile(Out):
+    path: str
+    size: int
 
 
 class DiffOut(Out):
@@ -317,6 +329,54 @@ async def task_diff(task_id: str, user: CurrentUser, services: Svc) -> DiffOut:
     except (WorkspaceError, SandboxUnavailableError) as exc:
         raise ApiError(409, str(exc)) from exc
     return DiffOut(diff=diff[:500_000], truncated=len(diff) > 500_000)
+
+
+def _walk(root: Path) -> list[WorkspaceFile]:
+    """Regular files only. Links are left out, because an agent could point them anywhere."""
+    found = []
+    for folder, folders, names in os.walk(root, followlinks=False):
+        folders[:] = sorted(f for f in folders if f not in SKIP_DIRS)
+        for name in sorted(names):
+            path = Path(folder) / name
+            if not path.is_symlink() and path.is_file():
+                relative = path.relative_to(root).as_posix()
+                found.append(WorkspaceFile(path=relative, size=path.stat().st_size))
+            if len(found) >= 1000:
+                return found
+    return found
+
+
+@router.get("/tasks/{task_id}/files")
+async def workspace_files(task_id: str, user: CurrentUser, services: Svc) -> list[WorkspaceFile]:
+    """Files in the task's workspace, without dependencies and build output."""
+    async with services.db.read() as session:
+        task = await owned(session, Task, task_id, user, "This task")
+    path = services.workspaces.path(workspace_id(task))
+    return await asyncio.to_thread(_walk, path) if path.is_dir() else []
+
+
+@router.get("/tasks/{task_id}/files/download", response_class=Response)
+async def download_workspace_file(
+    task_id: str,
+    path: Annotated[str, Query(min_length=1, max_length=1000)],
+    user: CurrentUser,
+    services: Svc,
+) -> Response:
+    async with services.db.read() as session:
+        task = await owned(session, Task, task_id, user, "This task")
+    root = services.workspaces.path(workspace_id(task))
+    if not root.is_dir():
+        raise not_found("This file")
+    try:
+        data = await asyncio.to_thread(read_inside, root, path, MAX_DOWNLOAD)
+    except WorkspaceError as exc:
+        raise ApiError(404, str(exc)) from exc
+    name = quote(path.rsplit("/", 1)[-1])
+    return Response(
+        data,
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{name}"},
+    )
 
 
 @router.patch("/tasks/{task_id}")

@@ -573,6 +573,9 @@ async def _linear_move(c: Client, a: LinearMove) -> Any:
 
 # --- Notion -----------------------------------------------------------------------------------
 
+#: Notion accepts at most this many blocks in one request.
+NOTION_BATCH = 100
+
 notion = Provider(
     "notion",
     "Notion",
@@ -707,7 +710,14 @@ def _notion_blocks(text: str) -> list[dict[str, Any]]:
                 kind: {"rich_text": [{"type": "text", "text": {"content": p}} for p in pieces]},
             }
         )
-    return blocks[:100]
+    return blocks
+
+
+async def _notion_append_blocks(c: Client, page_id: str, blocks: list[dict[str, Any]]) -> None:
+    for start in range(0, len(blocks), NOTION_BATCH):
+        await c.patch(
+            f"/blocks/{page_id}/children", {"children": blocks[start : start + NOTION_BATCH]}
+        )
 
 
 class NotionNew(ToolArgs):
@@ -725,12 +735,15 @@ class NotionNew(ToolArgs):
     lambda a: f'create the page "{a["title"]}"',
 )
 async def _notion_create(c: Client, a: NotionNew) -> Any:
+    blocks = _notion_blocks(a.content)
     body = {
         "parent": {"page_id": a.parent_page_id},
         "properties": {"title": {"title": [{"text": {"content": a.title}}]}},
-        "children": _notion_blocks(a.content),
+        "children": blocks[:NOTION_BATCH],
     }
-    return pick(await c.post("/pages", body), "id", "url")
+    page = await c.post("/pages", body)
+    await _notion_append_blocks(c, page["id"], blocks[NOTION_BATCH:])
+    return pick(page, "id", "url")
 
 
 class NotionAppend(NotionPage):
@@ -744,5 +757,5 @@ class NotionAppend(NotionPage):
     lambda a: f'add to a page: "{a["content"][:150]}"',
 )
 async def _notion_append(c: Client, a: NotionAppend) -> Any:
-    await c.patch(f"/blocks/{a.page_id}/children", {"children": _notion_blocks(a.content)})
+    await _notion_append_blocks(c, a.page_id, _notion_blocks(a.content))
     return "Added."

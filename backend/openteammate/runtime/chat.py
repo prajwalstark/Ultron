@@ -118,7 +118,7 @@ async def summarize_if_long(services: Services, conversation_id: str, task: Task
     if sum(estimate_tokens(m.content) for m in rows) < agent.context_tokens // 3:
         return
     old = rows[:-KEEP_RECENT]
-    if any(m.status in ("queued", "working", "waiting") for m in old):
+    if any(m.status in ("queued", "working") for m in old):
         return
     async with services.db.read() as session:
         provider = await provider_for(session, agent)
