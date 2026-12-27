@@ -122,7 +122,7 @@ def check_app(stack: Stack, browser: Client) -> None:
     expect(status == 200 and '<div id="root"' in page, "the web interface is not served")
     expect(browser("GET", "/api/tasks")[0] == 401, "tasks can be read without signing in")
     account = {"name": "Kim", "email": "kim@example.com", "password": "correct horse battery"}
-    status, answer = browser("POST", "/api/setup", account)
+    status, answer = browser("POST", "/api/auth/setup", account)
     expect(status in (200, 201), f"the account was not created: {status} {answer}")
     status, about = browser("GET", "/api/system")
     expect(about["database"] == "PostgreSQL", f"wrong database: {about}")
@@ -170,8 +170,12 @@ def check_sandbox(stack: Stack) -> None:
     ]
     work = json.dumps([[command, timeout] for command, timeout, _ in cases])
     answer = json.loads(stack("exec", "-T", "app", "python", "-c", SANDBOX_TEST, stdin=work))
-    for (command, _, right), result in zip(cases, answer["results"], strict=True):
-        expect(right(tuple(result)), f"sandbox: {command!r} gave {result}")
+    wrong = [
+        f"{command!r} gave {result}"
+        for (command, _, right), result in zip(cases, answer["results"], strict=True)
+        if not right(tuple(result))
+    ]
+    expect(not wrong, "sandbox:\n" + "\n".join(wrong))
     expect(answer["handed_back"], "files were not handed back to the application")
     expect("no network" in answer["about"], answer["about"])
 

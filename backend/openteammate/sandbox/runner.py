@@ -203,6 +203,8 @@ class Runner:
 
     async def _take_back(self, user: int, folder: Path, home: Path) -> None:
         await stop_all(user)
+        # Shared memory outlives the processes that made it.
+        await run_process(["ipcrm", "--all"], timeout=10, user=user)
         await asyncio.to_thread(hand_over, folder, self.uid, self.gid)
         await asyncio.to_thread(shutil.rmtree, home, True)
         await asyncio.to_thread(clean_shared, user)

@@ -18,6 +18,7 @@ from openteammate.config import Settings
 from openteammate.sandbox import runner
 from openteammate.sandbox.backends import BubblewrapSandbox, DockerSandbox, RunnerSandbox
 from openteammate.sandbox.base import Sandbox, SandboxUnavailableError
+from openteammate.services import Services
 
 from .conftest import Api
 from .fakes import Brain, call, finish
@@ -118,6 +119,27 @@ async def test_failing_tests_prevent_a_task_from_being_called_complete(
     assert "last test run failed" in str(brain.requests[3]["messages"])
 
 
+@pytest.mark.skipif(not _available("bwrap"), reason="bubblewrap is not installed")
+@pytest.mark.parametrize("options", [{"sandbox": "bwrap"}])
+async def test_what_commands_leave_behind_does_not_block_the_application(
+    api: Api, brain: Brain, services: Services
+) -> None:
+    ada = await api.agent(toolsets=["files", "shell"], permission_level="autonomous")
+    brain.script(
+        "Ada",
+        call(
+            "run_command", command="mkfifo pipe; mkdir -p cache/a; touch cache/a/x; chmod 0 cache/a"
+        ),
+        call("read_file", path="pipe"),
+        call("write_file", path="pipe", content="x"),
+        finish("Tried."),
+    )
+    done = await api.until(await api.task(ada), "completed", timeout=10)
+    assert str(brain.requests[-1]["messages"]).count("not a regular file") == 2
+    await api("DELETE", f"/tasks/{done['id']}")
+    assert not list(services.settings.workspaces_dir.iterdir())
+
+
 @pytest.fixture
 async def shared() -> AsyncIterator[RunnerSandbox]:
     """The runner of the Compose setup. Its container is tested by scripts/smoke.sh."""
@@ -193,8 +215,10 @@ async def test_the_runner_leaves_nothing_running(shared: RunnerSandbox) -> None:
     space = _space(shared, "one")
     beat = "setsid bash -c 'while true; do date +%s%N > beat; sleep 0.05; done' & sleep 0.3"
     started = time.monotonic()
-    done = await shared.run(space, f"{beat}; echo x > /tmp/ot-left; echo done", timeout=20)
+    left = "echo x > /tmp/ot-left; ipcmk --shmem 64 >/dev/null"
+    done = await shared.run(space, f"{beat}; {left}; echo done", timeout=20)
     assert done.output == "done\n" and time.monotonic() - started < 5
+    assert len(Path("/proc/sysvipc/shm").read_text().splitlines()) == 1
     assert not Path("/tmp/ot-left").exists()
     late = await shared.run(space, f"{beat}; sleep 60", timeout=1)
     assert late.timed_out

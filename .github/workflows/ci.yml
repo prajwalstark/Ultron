@@ -130,9 +130,25 @@ jobs:
           persist-credentials: false
       - name: Install, use, back up and restore
         run: python3 scripts/smoke.py
+      - name: The installer, with its options and more workers
+        run: |
+          ./install.sh --no-ollama --search --mcp
+          inside() { docker compose exec -T app "$@"; }
+          inside npx --version
+          inside uvx --version
+          inside python -c 'import json, urllib.request as r
+          print(json.load(r.urlopen("http://search:8080/search?q=test&format=json", timeout=30)).keys())'
+          sed -i 's/^COMPOSE_PROFILES=.*/&,workers/' .env
+          echo 'OPENTEAMMATE_REDIS_URL=redis://redis:6379/0' >> .env
+          ./install.sh --port 8701
+          curl --fail --silent --show-error http://localhost:8701/api/ready
+          docker compose up --detach --wait --scale worker=2
+          docker compose ps
+          docker compose logs --no-log-prefix worker | grep --extended-regexp '"ERROR"|Traceback' && exit 1
+          docker compose down --volumes
       - name: Vulnerabilities in the images
         run: |
-          for image in openteammate:app openteammate-sandbox:latest; do
+          for image in openteammate:app openteammate:app-mcp openteammate-sandbox:latest; do
             docker run --rm --volume /var/run/docker.sock:/var/run/docker.sock "$TRIVY" \
               image --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$image"
           done

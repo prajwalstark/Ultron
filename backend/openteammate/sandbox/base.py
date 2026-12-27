@@ -9,7 +9,7 @@ import signal
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 HEAD_LIMIT = 20_000
 TAIL_LIMIT = 60_000
@@ -78,6 +78,10 @@ async def run_process(
 
     With ``user``, it runs as that user and a group of the same number, in no other group.
     """
+    # Left out when they are not needed: uvloop, which the application uses, does not know them.
+    options: dict[str, Any] = (
+        {} if user is None else {"user": user, "group": user, "extra_groups": []}
+    )
     started = time.monotonic()
     process = await asyncio.create_subprocess_exec(
         *argv,
@@ -87,9 +91,7 @@ async def run_process(
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT,
         start_new_session=True,
-        user=user,
-        group=user,
-        extra_groups=None if user is None else [],
+        **options,
     )
     collected = _Collector()
 

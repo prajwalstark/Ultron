@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import logging
 import os
 import re
@@ -253,7 +254,7 @@ class WorkspaceManager:
             return commit
 
     def remove(self, workspace_id: str) -> None:
-        shutil.rmtree(self.path(workspace_id), ignore_errors=True)
+        delete_tree(self.path(workspace_id))
 
     def remove_repo(self, repo_id: str) -> None:
         if re.fullmatch(r"[0-9a-f]{32}", repo_id):
@@ -263,6 +264,20 @@ class WorkspaceManager:
         """Workspaces untouched for ``days`` days."""
         limit = time.time() - days * 86400
         return [p.name for p in self.root.iterdir() if p.is_dir() and p.stat().st_mtime < limit]
+
+
+def delete_tree(top: Path) -> None:
+    """Delete a folder, including parts that a command has made read-only."""
+    waiting = [top]
+    while waiting:
+        folder = waiting.pop()
+        with contextlib.suppress(OSError):
+            folder.chmod(0o700)
+            with os.scandir(folder) as entries:
+                waiting += [Path(e.path) for e in entries if e.is_dir(follow_symlinks=False)]
+    shutil.rmtree(top, ignore_errors=True)
+    if top.exists():
+        logger.warning("a workspace could not be deleted completely")
 
 
 def resolve_inside(root: Path, name: str, *, write: bool = False) -> Path:

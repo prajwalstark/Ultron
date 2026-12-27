@@ -36,6 +36,8 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- A named pipe left in a workspace by a command could block the server for good when a teammate wrote
+  to it, and folders that a command had made read-only were never deleted.
 - A task counted as completed although its only outside action had failed. The teammate now has to do
   it, say that it is blocked, or explain in its report what did not work.
 - Notes that several workers saved at the same moment could overwrite each other.

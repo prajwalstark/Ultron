@@ -153,6 +153,8 @@ async def write_file(ctx: ToolContext, args: WriteFile) -> ToolOutput:
     if path.is_dir():
         raise ToolError("That is a folder")
     existed = path.exists()
+    if existed and not path.is_file():  # writing to a named pipe would never return
+        raise ToolError("That is not a regular file")
 
     def save() -> None:
         path.parent.mkdir(parents=True, exist_ok=True)

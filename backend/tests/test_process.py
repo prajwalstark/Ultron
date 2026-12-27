@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import json
 import os
+import shutil
 import signal
 import socket
 import sys
@@ -36,7 +37,6 @@ class Process:
             "OPENTEAMMATE_PORT": str(self.port),
             "OPENTEAMMATE_PUBLIC_URL": self.url,
             "OPENTEAMMATE_OLLAMA_URL": "http://127.0.0.1:9",
-            "OPENTEAMMATE_SANDBOX": "none",
             "OPENTEAMMATE_LEASE_SECONDS": "5",
             **({"OPENTEAMMATE_DATABASE_URL": database_url} if database_url else {}),
             **({"OPENTEAMMATE_REDIS_URL": f"{REDIS}/15"} if REDIS else {}),
@@ -137,6 +137,15 @@ async def test_a_killed_server_finishes_its_work_after_the_restart(
     brain.script("Ada", finish("Back again."))
     await server.start()
     assert (await remote.until(second, "completed", timeout=5))["result"] == "Back again."
+
+
+@pytest.mark.skipif(not shutil.which("bwrap"), reason="bubblewrap is not installed")
+async def test_commands_run_in_the_real_server(remote: Api, brain: Brain) -> None:
+    """The server uses another event loop than these tests, and starts processes its own way."""
+    ada = await remote.agent(toolsets=["shell"], permission_level="autonomous")
+    brain.script("Ada", call("run_command", command="echo $((6 * 7))"), finish("It is 42."))
+    await remote.until(await remote.task(ada), "completed", timeout=20)
+    assert "42" in str(brain.requests[-1]["messages"][-1])
 
 
 async def test_live_updates_reach_only_the_right_browser(

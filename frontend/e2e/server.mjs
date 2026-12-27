@@ -1,6 +1,6 @@
 /** Runs the real server on an empty data folder and removes the folder afterwards. */
 import { spawn } from "node:child_process";
-import { createWriteStream, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { createWriteStream, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -22,8 +22,9 @@ const app = spawn("uv", ["run", "--no-sync", "python", "-m", "openteammate", "se
 });
 app.stdout.pipe(log);
 app.stderr.pipe(log);
-app.on("exit", (code) => {
+app.on("close", (code) => {
   rmSync(data, { recursive: true, force: true });
+  if (code) console.error(readFileSync(LOG, "utf8").slice(-4000));
   process.exit(code ?? 0);
 });
 for (const signal of ["SIGTERM", "SIGINT"]) process.on(signal, () => app.kill("SIGTERM"));

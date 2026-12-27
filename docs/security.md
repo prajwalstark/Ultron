@@ -98,6 +98,10 @@ These are known limits, not oversights.
 - **Local MCP programs run with the rights of the application**, in its container. Only
   administrators can add them.
 - **With a network, the sandbox can send out what a task can see.** It has none by default.
+- **Commands that run at the same moment share one container.** They cannot read each other's files,
+  but they can see each other's command lines, reach a test server that another one has opened, and
+  use up memory or disk space together. If people who do not trust each other share a server, give
+  each their own installation.
 - **Containers share the kernel of the host.** The sandbox stops ordinary attacks; it is not made
   for running malware on purpose.
 - **Administrators can do everything**, including reading the backup and the key.
