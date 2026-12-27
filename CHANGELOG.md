@@ -44,6 +44,8 @@ All notable changes to this project are recorded here. The format follows
   saving it fail, so the task was repeated for nothing. Such characters are now replaced.
 - On PostgreSQL, a task that waits for two subtasks went on only after a pause when both ended at the
   same moment, and stopping a task that had just finished could hide its result.
+- An MCP server that lists its tools without an end, or lists one twice, could block the refresh or make
+  it fail every time, and the log of a local server could grow without a limit.
 - A malformed GitHub event caused a server error instead of a clear refusal.
 - Two requests that saved the same name at the same moment gave one of them a server error on
   PostgreSQL.

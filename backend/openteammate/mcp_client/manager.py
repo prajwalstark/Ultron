@@ -16,13 +16,13 @@ from collections.abc import Callable
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 import httpx2
 from mcp import Client, StdioServerParameters, stdio_client
 from mcp.client.sse import sse_client
 from mcp.client.streamable_http import streamable_http_client
-from mcp.types import Implementation
+from mcp.types import Implementation, Tool
 from sqlalchemy import select
 
 from .. import __version__
@@ -38,6 +38,8 @@ logger = logging.getLogger(__name__)
 CONNECT_TIMEOUT = 60
 CALL_TIMEOUT = 300
 IDLE_SECONDS = 900
+LOG_LIMIT = 2_000_000
+MAX_TOOLS = 500
 
 
 class McpError(Exception):
@@ -52,6 +54,17 @@ class _Session:
     task: asyncio.Task[None] | None = None
     last_used: float = field(default_factory=time.monotonic)
     active: int = 0
+
+
+def _open_log(path: Path) -> TextIO:
+    """Start an empty log. Append mode, so that it can be emptied while a server writes to it."""
+    path.write_text("")
+    return path.open("a")
+
+
+def _limit_log(path: Path) -> None:
+    if path.exists() and path.stat().st_size > LOG_LIMIT:
+        path.write_text("(Older output was removed.)\n")
 
 
 def _flatten(exc: BaseException) -> BaseException:
@@ -156,7 +169,7 @@ class McpManager:
             )
             path = self._log_path(server.id)
             if path is not None:
-                log = stack.enter_context(path.open("w"))
+                log = stack.enter_context(_open_log(path))
                 transport = stdio_client(parameters, errlog=log)
             else:
                 transport = stdio_client(parameters)
@@ -189,6 +202,8 @@ class McpManager:
                 while not session.stop.is_set():
                     with contextlib.suppress(TimeoutError):
                         await asyncio.wait_for(session.stop.wait(), 30)
+                    if log := self._log_path(server.id):
+                        _limit_log(log)
                     if not session.active and time.monotonic() - session.last_used > IDLE_SECONDS:
                         break
         except asyncio.CancelledError:
@@ -279,13 +294,14 @@ class McpManager:
             client, handle = await self._client(server)
             handle.active += 1
             try:
-                tools = []
+                tools: dict[str, Tool] = {}
                 cursor = None
-                while True:
+                for _ in range(50):  # a server could go on forever
                     page = await client.list_tools(cursor=cursor, cache_mode="refresh")
-                    tools += page.tools
+                    # Longer names do not fit, and a shortened one could not be called.
+                    tools |= {t.name: t for t in page.tools if len(t.name) <= 160}
                     cursor = page.next_cursor
-                    if not cursor or len(tools) > 500:
+                    if not cursor or len(tools) > MAX_TOOLS:
                         break
             finally:
                 handle.active -= 1
@@ -313,7 +329,7 @@ class McpManager:
                     select(McpTool).where(McpTool.server_id == server_id)
                 )
             }
-            for tool in tools[:500]:
+            for tool in list(tools.values())[:MAX_TOOLS]:
                 description = (tool.description or tool.title or "")[:4000]
                 hints = tool.annotations.model_dump(exclude_none=True) if tool.annotations else {}
                 stored = known.pop(tool.name, None)
@@ -321,7 +337,7 @@ class McpManager:
                     session.add(
                         McpTool(
                             server_id=server_id,
-                            name=tool.name[:160],
+                            name=tool.name,
                             description=description,
                             input_schema=tool.input_schema,
                             annotations=hints,

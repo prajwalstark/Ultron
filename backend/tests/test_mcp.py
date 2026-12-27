@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
+from mcp.types import ListToolsResult, Tool
 from sqlalchemy import update
 
+from openteammate.mcp_client.manager import LOG_LIMIT, _limit_log, _open_log, _Session
 from openteammate.models import McpTool
 from openteammate.services import Services
 
@@ -61,6 +64,42 @@ async def test_local_server_tools_need_approval_until_someone_says_otherwise(
     assert done["receipt"]["failed_calls"] == 1
     logs = await api("GET", f"/mcp/servers/{server['id']}/logs")
     assert len(logs["calls"]) == 4 and "fail" in logs["stderr"]
+
+
+async def test_a_server_that_lists_its_tools_badly_does_no_harm(
+    api: Api, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server = await api("POST", "/mcp/servers", STDIO)
+
+    class Odd:
+        server_info = None
+        pages = 0
+
+        async def list_tools(self, **_: Any) -> ListToolsResult:
+            self.pages += 1
+            tools = [Tool(name=n, input_schema={}) for n in ("twice", "twice", "n" * 200)]
+            return ListToolsResult(tools=tools if self.pages == 1 else [], next_cursor="more")
+
+    async def connect(_: Any) -> tuple[Any, _Session]:
+        return Odd(), _Session("", asyncio.get_running_loop().create_future())
+
+    monkeypatch.setattr(services.mcp, "_client", connect)
+    async with asyncio.timeout(5):
+        for _ in range(2):
+            Odd.pages = 0
+            await services.mcp.refresh(server["id"])
+    found = await api("GET", f"/mcp/servers/{server['id']}")
+    assert [t["name"] for t in found["tools"] if not t["missing"]] == ["twice"]
+
+
+def test_the_log_of_a_talkative_server_stays_small(tmp_path: Path) -> None:
+    path = tmp_path / "server.log"
+    with _open_log(path) as log:
+        log.write("x" * (LOG_LIMIT + 1))
+        log.flush()
+        _limit_log(path)
+        log.write("the latest line")
+    assert path.stat().st_size < 200 and path.read_text().endswith("the latest line")
 
 
 async def test_a_tool_that_changes_later_is_blocked_until_reviewed(
